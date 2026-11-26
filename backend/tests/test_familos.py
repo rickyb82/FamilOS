@@ -177,9 +177,9 @@ async def test_provider_cards_cover_every_supported_provider(admin):
     assert set(cards) == {"openai", "anthropic", "gemini", "ollama", "custom"}
     assert set(cards["custom"]["extra_states"]) == {"custom_llm_key", "custom_llm_label"}
     assert cards["custom"]["extra_states"]["custom_llm_key"]["secret"] is True
-    assert (await admin.put("/api/admin/providers", json={"values": {"comfyui_url": "http://x"}})).status_code == 400
+    assert (await admin.put("/api/admin/providers", json={"values": {"unsupported_image_server": "http://x"}})).status_code == 400
     assert (await admin.put("/api/admin/providers", json={"values": {"embedding_provider": "gemini"}})).status_code == 400
-    assert (await admin.post("/api/admin/providers/comfyui/test")).status_code == 404
+    assert (await admin.post("/api/admin/providers/unsupported-image-engine/test")).status_code == 404
 
 
 async def test_unknown_provider_does_not_fall_back_to_another(admin):

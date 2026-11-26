@@ -81,7 +81,11 @@ class Settings(BaseSettings):
     web_search_read_pages: int = 3         # pagine da leggere per arricchire i risultati SearXNG (0 = solo snippet)
     web_search_summarize: str = "auto"     # auto (modello locale se c'e') | none: riassunto delle pagine lette
     web_search_model_openai: str = "gpt-4.1-mini"
-    image_provider: str = "auto"          # openai
+    image_provider: str = "auto"          # openai | comfyui
+    comfyui_url: str = ""
+    comfyui_unet: str = "flux-2-klein-9b.safetensors"
+    comfyui_clip: str = "qwen_3_8b.safetensors"
+    comfyui_vae: str = "flux2-vae.safetensors"
     image_model: str = "gpt-image-2.5-flare"
     # Voce (sintesi vocale naturale per lettura messaggi e giochi/app negli artifact)
     tts_provider: str = "auto"            # auto | openai | none
@@ -199,7 +203,8 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     s = Settings()
     s.org_mode = "0"
-    s.image_provider = "openai"
+    if s.image_provider not in ("auto", "openai", "comfyui"):
+        s.image_provider = "auto"
     if s.tts_provider not in ("auto", "openai", "none"):
         s.tts_provider = "openai"
     if s.embedding_provider not in ("auto", "ollama", "openai", "none"):
