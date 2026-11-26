@@ -20,6 +20,7 @@ struct CoverStudioView: View {
     @State private var pairText = ""
     @State private var loadingArtwork = false
     @State private var title = "La tua prossima cover."
+    @State private var imageProvider = ""
     @FocusState private var pairingFocused: Bool
     private var editingDisabled: Bool { transfer.busy || transfer.preparing || loadingArtwork || !transfer.codecReady }
 
@@ -87,7 +88,7 @@ struct CoverStudioView: View {
                         if transfer.preparing || loadingArtwork { ProgressView().padding(20).background(.regularMaterial, in: Circle()) }
                     }.frame(maxWidth: 310).aspectRatio(1, contentMode: .fit)
                     Text(title).font(.system(size: 17, weight: .semibold, design: .rounded)).lineLimit(2).multilineTextAlignment(.center)
-                    if transfer.hasCustomImage { Text("SN3G-31-V200 · anteprima circolare").font(.caption).foregroundStyle(.secondary) }
+                    if transfer.hasCustomImage { Text(imageProvider.isEmpty ? "SN3G-31-V200 · anteprima circolare" : imageProvider).font(.caption).foregroundStyle(.secondary) }
                 }.frame(maxWidth: .infinity).padding(.vertical, 24).padding(.horizontal, 20)
                     .background(Color(red: 0.90, green: 0.92, blue: 0.87), in: RoundedRectangle(cornerRadius: 30))
 
@@ -116,7 +117,7 @@ struct CoverStudioView: View {
                     PhotosPicker(selection: $photo, matching: .images) { Label("Da Foto", systemImage: "photo").frame(maxWidth: .infinity).padding(.vertical, 17).background(.white, in: RoundedRectangle(cornerRadius: 17)) }
                     Button { showFiles = true } label: { Label("Da File", systemImage: "folder").frame(maxWidth: .infinity).padding(.vertical, 17).background(.white, in: RoundedRectangle(cornerRadius: 17)) }
                 }.font(.subheadline.weight(.medium)).foregroundStyle(ink).disabled(editingDisabled)
-                Text("Le immagini già scaricate si inviano anche senza Internet.").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                Text("L’immagine scelta si invia anche senza Internet.").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }.padding(23)
         }.background(paper).foregroundStyle(ink).toolbar(.hidden, for: .navigationBar)
     }
@@ -202,6 +203,7 @@ struct CoverStudioView: View {
         do {
             let data = try await cloud.image(item.id)
             title = item.title; margin = 0
+            imageProvider = item.provider == "comfyui" ? "Creata con FLUX locale" : item.provider == "openai" ? (item.fallback_reason == nil ? "Creata con OpenAI" : "Creata con OpenAI · FLUX non disponibile") : ""
             transfer.prepareImageData(data, margin: 0, alreadyCircular: true)
         } catch { cloud.error = error.localizedDescription }
     }
@@ -240,23 +242,23 @@ private struct CoverGenerator: View {
                 VStack(alignment: .leading, spacing: 25) {
                     Text("Cosa vuoi portare\nsulla tua cover?").font(.system(size: 36, weight: .bold, design: .rounded)).tracking(-1.5).onTapGesture { focused = false }
                     Text(referenceData == nil ? "Descrivi un’idea oppure aggiungi una tua foto da modificare." : "Scrivi cosa cambiare e la resa che desideri: fotografica, illustrata, cinematografica…").foregroundStyle(.secondary).onTapGesture { focused = false }
-                    PhotosPicker(selection: $referencePhoto, matching: .images) { Label(referenceData == nil ? "Aggiungi una tua foto · modifica con FLUX" : "Scegli un’altra foto", systemImage: "photo.badge.plus").font(.subheadline) }.disabled(cloud.generating)
+                    PhotosPicker(selection: $referencePhoto, matching: .images) { Label(referenceData == nil ? "Aggiungi una tua foto da modificare" : "Scegli un’altra foto", systemImage: "photo.badge.plus").font(.subheadline) }.disabled(cloud.generating)
                     if let data = referenceData, let image = UIImage(data: data) {
                         Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 170).clipShape(RoundedRectangle(cornerRadius: 15)).frame(maxWidth: .infinity)
                         Button("Rimuovi foto", role: .destructive) { referenceData = nil; referencePhoto = nil }.font(.caption).disabled(cloud.generating)
                     }
                     TextField("Un astronauta che pesca stelle…", text: $prompt, axis: .vertical).lineLimit(5...9).padding(18).background(.white, in: RoundedRectangle(cornerRadius: 18)).focused($focused).onChange(of: prompt) { _, value in if value.count > 2000 { prompt = String(value.prefix(2000)) } }
                     Picker("Stile", selection: $style) { Text("Illustrazione").tag("illustration"); Text("Foto").tag("photo"); Text("Minimal").tag("minimal") }.pickerStyle(.segmented)
-                    Picker("Generatore", selection: $provider) { Text("Predefinito FamilOS").tag("auto"); Text("FLUX locale").tag("comfyui"); Text("OpenAI").tag("openai") }.disabled(referenceData != nil)
+                    Picker("Generatore", selection: $provider) { Text("Predefinito FamilOS").tag("auto"); Text("FLUX locale").tag("comfyui"); Text("OpenAI").tag("openai") }
                     if !cloud.paired { Button("Collega FamilOS per creare immagini", action: onPair).buttonStyle(.borderedProminent) }
                     else {
-                        Button { focused = false; Task { await cloud.generate(prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines), style: style, provider: provider, reference: referenceData) } } label: { Label(cloud.generating ? "Creazione in corso…" : referenceData == nil ? "Genera con FamilOS" : "Modifica con FLUX locale", systemImage: "sparkles").frame(maxWidth: .infinity).padding(.vertical, 16) }.buttonStyle(.plain).font(.headline).foregroundStyle(.white).background(ink, in: RoundedRectangle(cornerRadius: 17)).disabled(cloud.generating || prompt.trimmingCharacters(in: .whitespacesAndNewlines).count < 3)
+                        Button { focused = false; Task { await cloud.generate(prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines), style: style, provider: provider, reference: referenceData) } } label: { Label(cloud.generating ? "Creazione in corso…" : referenceData == nil ? "Genera con FamilOS" : "Modifica con FamilOS", systemImage: "sparkles").frame(maxWidth: .infinity).padding(.vertical, 16) }.buttonStyle(.plain).font(.headline).foregroundStyle(.white).background(ink, in: RoundedRectangle(cornerRadius: 17)).disabled(cloud.generating || prompt.trimmingCharacters(in: .whitespacesAndNewlines).count < 3)
                     }
                     if cloud.generating { ProgressView(); Text(cloud.generationStatus).font(.subheadline) }
-                    Text("La creazione avviene sul server. La ritrovi nella galleria anche se cambi app.").font(.caption).foregroundStyle(.secondary).onTapGesture { focused = false }
+                    Text("FLUX ha la priorità. OpenAI viene usato solo se lo scegli oppure se FLUX non è disponibile. Il risultato indica il motore utilizzato.").font(.caption).foregroundStyle(.secondary).onTapGesture { focused = false }
                 }.padding(25)
             }.background(paper).foregroundStyle(ink).scrollDismissesKeyboard(.interactively)
-                .onChange(of: referencePhoto) { _, item in Task { if let data = try? await item?.loadTransferable(type: Data.self) { referenceData = try? await CoverCloud.reducedReference(data); provider = "comfyui"; style = "photo" } } }
+                .onChange(of: referencePhoto) { _, item in Task { if let data = try? await item?.loadTransferable(type: Data.self) { referenceData = try? await CoverCloud.reducedReference(data); style = "photo" } } }
                 .navigationTitle("Crea con l’AI").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Chiudi") { dismiss() } }; ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Fine") { focused = false } } }
         }.tint(accent).preferredColorScheme(.light)

@@ -171,7 +171,7 @@ async def test_reference_upload_edit_and_cross_profile_rejection(anna, admin, ar
     captured = []
     async def fake_edit(args, ctx):
         captured.append(args)
-        assert args['provider'] == 'comfyui' and args['reference_file_id'] == reference
+        assert args['provider'] in ('comfyui', 'openai') and args['reference_file_id'] == reference
         return ToolResult('Synthetic editing error', is_error=True)
     monkeypatch.setattr(cover, 'generate_image', fake_edit)
     response = await anna.post('/api/cover/v1/generate', json=body)
@@ -180,5 +180,7 @@ async def test_reference_upload_edit_and_cross_profile_rejection(anna, admin, ar
     bad = await anna.post('/api/cover/v1/references', files={'file': ('bad.png', b'not-an-image', 'image/png')})
     assert bad.status_code == 400
     body['provider'] = 'openai'
+    body['request_id'] = str(uuid.uuid4())
     monkeypatch.setattr(get_settings(), 'openai_api_key', 'synthetic')
-    assert (await anna.post('/api/cover/v1/generate', json=body)).status_code == 400
+    assert (await anna.post('/api/cover/v1/generate', json=body)).status_code == 202
+    assert captured[-1]['provider'] == 'openai'

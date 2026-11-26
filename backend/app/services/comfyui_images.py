@@ -20,6 +20,10 @@ from ..config import get_settings
 log = logging.getLogger(__name__)
 
 
+class LocalImageUnavailable(RuntimeError):
+    """A confirmed local availability failure; never an ambiguous accepted job."""
+
+
 def server_url():
     value = get_settings().comfyui_url.rstrip('/')
     parts = urlsplit(value)
@@ -111,17 +115,33 @@ async def generate(prompt, size, reference=None):
     dimensions = {'1024x1024': (1024, 1024), '1024x1536': (1024, 1536), '1536x1024': (1536, 1024)}
     if size not in dimensions:
         raise ValueError('Formato immagine non supportato')
-    base = server_url()
+    try: base = server_url()
+    except ValueError as exc: raise LocalImageUnavailable('ComfyUI non configurato') from exc
     width, height = dimensions[size]
     client_id = str(uuid.uuid4())
-    async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=False) as client, progress_socket(base, client_id) as socket:
+    async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=False) as client:
+        try:
+            health = await client.get(base + '/system_stats', timeout=5)
+            health.raise_for_status()
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
+            raise LocalImageUnavailable('ComfyUI non raggiungibile') from exc
+        except httpx.HTTPStatusError as exc:
+            raise LocalImageUnavailable('ComfyUI momentaneamente non disponibile') from exc
+        return await _execute(client, base, client_id, prompt, width, height, reference)
+
+
+async def _execute(client, base, client_id, prompt, width, height, reference):
+    async with progress_socket(base, client_id) as socket:
         reference_name = None
         if reference is not None:
             upload = await client.post(base + '/upload/image', data={'type': 'input', 'overwrite': 'false'}, files={'image': ('familos-' + uuid.uuid4().hex + '.png', reference, 'image/png')})
             upload.raise_for_status()
             value = upload.json()
             reference_name = '/'.join(part for part in [value.get('subfolder', ''), value['name']] if part)
-        response = await client.post(base + '/prompt', json={'prompt': workflow(prompt, width, height, reference_name), 'client_id': client_id})
+        try:
+            response = await client.post(base + '/prompt', json={'prompt': workflow(prompt, width, height, reference_name), 'client_id': client_id})
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise LocalImageUnavailable('ComfyUI non raggiungibile') from exc
         if response.status_code != 200:
             raise ValueError('ComfyUI ha rifiutato il workflow: verifica modelli e nodi nelle impostazioni')
         queued = response.json()
@@ -142,6 +162,8 @@ async def generate(prompt, size, reference=None):
                             if event.get('type') in ('execution_start', 'executed', 'execution_error', 'execution_interrupted'):
                                 log.info('ComfyUI FamilOS event %s node %s', event.get('type'), details.get('node'))
                             if event.get('type') in ('execution_error', 'execution_interrupted'):
+                                if event.get('type') == 'execution_error' and ('OutOfMemory' in str(details.get('exception_type')) or 'out of memory' in str(details.get('exception_message')).lower()):
+                                    raise LocalImageUnavailable('Risorse GPU di FLUX momentaneamente non disponibili')
                                 raise ValueError('ComfyUI ha interrotto la generazione: ' + str(details.get('exception_message', 'controlla la console'))[:180])
                             if event.get('type') == 'executed' and str(details.get('node')) == '12':
                                 images = details.get('output', {}).get('images', [])

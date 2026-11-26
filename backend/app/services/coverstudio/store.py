@@ -33,6 +33,10 @@ class CoverStore:
                 db.execute("ALTER TABLE jobs ADD COLUMN provider TEXT NOT NULL DEFAULT 'auto'")
             if 'reference_file_id' not in {r[1] for r in db.execute('PRAGMA table_info(jobs)')}:
                 db.execute('ALTER TABLE jobs ADD COLUMN reference_file_id TEXT')
+            columns = {r[1] for r in db.execute('PRAGMA table_info(images)')}
+            for name in ('provider', 'fallback_reason'):
+                if name not in columns:
+                    db.execute(f'ALTER TABLE images ADD COLUMN {name} TEXT')
         self.path.chmod(0o600)
 
     @contextmanager
@@ -100,14 +104,14 @@ class CoverStore:
         with self.connection() as db:
             return db.execute("UPDATE jobs SET status='running' WHERE owner_id=? AND id=? AND status='pending'", (owner, identifier)).rowcount == 1
 
-    def finish(self, owner, identifier, file_id=None, error=None):
+    def finish(self, owner, identifier, file_id=None, error=None, provider=None, fallback_reason=None):
         with self.connection() as db:
             row = db.execute('SELECT * FROM jobs WHERE owner_id=? AND id=?', (owner, identifier)).fetchone()
             if not row:
                 raise StoreError('Creazione non trovata')
             image_id = uuid.uuid4().hex if file_id else None
             if image_id:
-                db.execute('INSERT INTO images VALUES(?,?,?,?,?,?,?)', (image_id, owner, file_id, row['prompt'][:100], row['prompt'], row['style'], time.time()))
+                db.execute('INSERT INTO images(id,owner_id,file_id,title,prompt,style,created,provider,fallback_reason) VALUES(?,?,?,?,?,?,?,?,?)', (image_id, owner, file_id, row['prompt'][:100], row['prompt'], row['style'], time.time(), provider, fallback_reason))
             db.execute('UPDATE jobs SET status=?,image_id=?,error=? WHERE owner_id=? AND id=?', ('completed' if file_id else 'failed', image_id, error, owner, identifier))
 
     def recover(self):

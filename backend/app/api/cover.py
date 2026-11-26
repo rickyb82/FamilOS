@@ -146,7 +146,7 @@ def generation_policy(user, requested='auto'):
         raise HTTPException(403, 'Generazione immagini non abilitata per questo profilo')
     if provider == 'openai' and not get_settings().openai_api_key:
         raise HTTPException(409, 'Configura il generatore immagini nelle impostazioni AI di FamilOS')
-    if provider == 'comfyui' and not get_settings().comfyui_url:
+    if provider == 'comfyui' and not get_settings().comfyui_url and not (get_settings().comfyui_fallback_openai and get_settings().openai_api_key and not image_permission_error(policy, 'openai')):
         raise HTTPException(409, 'Configura ComfyUI nelle impostazioni AI di FamilOS')
     return policy
 
@@ -174,7 +174,7 @@ async def run_generation(owner, identifier):
                 raise RuntimeError('Immagine generata non disponibile')
             usage = result.usage or {}
             await log_usage(db, user, 'image', usage.get('provider', 'openai'), usage.get('model', get_settings().image_model), detail='Cover Studio')
-            await asyncio.to_thread(store().finish, owner, identifier, asset.id)
+            await asyncio.to_thread(store().finish, owner, identifier, asset.id, provider=usage.get('provider'), fallback_reason=usage.get('fallback_reason'))
     except Exception as e:
         detail = str(e.detail)[:500] if isinstance(e, HTTPException) else 'Creazione interrotta. Controlla i Documenti di FamilOS prima di riprovare.'
         log.warning('Cover Studio generation failed: %s', type(e).__name__)
@@ -184,8 +184,6 @@ async def run_generation(owner, identifier):
 async def create_generation(body, background, user, db):
     policy = generation_policy(user, body.provider)
     if body.reference_file_id:
-        if resolve_image_provider(body.provider) != 'comfyui':
-            raise HTTPException(400, 'Per modificare la tua foto scegli FLUX locale')
         reference = await db.get(FileAsset, body.reference_file_id)
         if not reference or reference.owner_id != user.id or not reference.mime.startswith('image/'):
             raise HTTPException(404, 'Immagine di riferimento non disponibile')

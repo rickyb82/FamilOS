@@ -8,6 +8,8 @@ struct CoverArtwork: Identifiable, Decodable {
     let prompt: String
     let style: String
     let created: Double
+    let provider: String?
+    let fallback_reason: String?
 }
 
 struct CoverJob: Decodable {
@@ -155,7 +157,7 @@ private enum CoverKeychain {
         guard !generating else { return }
         generating = true; error = ""; generationStatus = "L’AI sta creando la tua immagine…"
         do {
-            var payload: [String: Any] = ["request_id": UUID().uuidString, "prompt": prompt, "style": style, "provider": reference == nil ? provider : "comfyui"]
+            var payload: [String: Any] = ["request_id": UUID().uuidString, "prompt": prompt, "style": style, "provider": provider]
             if let reference {
                 generationStatus = "Preparazione della tua foto per FLUX locale…"
                 payload["reference_file_id"] = try await uploadReference(reference)

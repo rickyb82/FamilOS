@@ -6,14 +6,14 @@ Optional FamilOS module for personal circular e-ink artwork. It adds a `/cover` 
 
 1. Enable **Cover Studio** in Administration → Updates and apps. Enable it for the intended adult profile if that profile has an explicit app list.
 2. Open Cover Studio → iPhone → Create pairing QR. In the iOS app choose Settings → Scan FamilOS QR. Each QR expires in five minutes and is consumed once.
-3. Describe an image and select a style and generator. Alternatively attach a personal image and describe the changes and desired rendering. Reference-image edits are restricted to **local FLUX**, with no cloud fallback.
+3. Describe an image and select a style and generator. Alternatively attach a personal image and describe the changes and desired rendering. FLUX is the default. OpenAI runs only when manually selected or when local FLUX is confirmed unavailable and the profile allows cloud images. This also applies to reference-image edits; the result records the actual provider and any fallback reason.
 4. Open the result in the iPhone gallery, adjust the white margin and select **Send to cover**. Keep the iPhone still until the cover acknowledges its final refresh command.
 
 Generation runs on the server as a job, independently of the client screen. Requests carry an idempotency identifier and each profile has at most one active Cover Studio job. A server restart marks interrupted jobs visibly failed instead of silently billing a retry. Generated originals remain personal FileAssets in Documents, and the gallery references those same files. The iPhone retains only its current selection for offline NFC transmission.
 
 ## Image providers
 
-The existing `generate_image` Emily tool and Cover Studio share `backend/app/tools/media.py`. Both use the configured image provider, apply the profile's permissions and image quota, and log successful usage. Supported choices are `openai`, `comfyui`, and `auto`. `auto` prefers configured local ComfyUI; failure of an explicitly local provider never triggers a cloud request.
+The existing `generate_image` Emily tool and Cover Studio share `backend/app/tools/media.py`. Both use the configured image provider, apply the profile's permissions and image quota, and log successful usage. Supported choices are `openai`, `comfyui`, and `auto`. `auto` prefers configured local ComfyUI; the ComfyUI provider is tried first; the configurable `comfyui_fallback_openai` switch allows OpenAI only for confirmed local availability failures. Invalid prompts/workflows and ambiguous accepted jobs never trigger a duplicate cloud request. A profile that blocks cloud images also blocks fallback.
 
 Configure **Administration → AI providers → Images · local FLUX and OpenAI**:
 
@@ -22,6 +22,7 @@ Configure **Administration → AI providers → Images · local FLUX and OpenAI*
 - `comfyui_clip`: installed FLUX.2 text encoder filename, preserving case.
 - `comfyui_vae`: installed matching VAE filename.
 - `image_provider`: `comfyui` to make local FLUX the default for Emily and Cover Studio.
+- `comfyui_fallback_openai`: enable OpenAI if FLUX is unavailable. This never changes the first-choice local provider.
 
 The built-in workflow uses FLUX.2 Klein distilled inference, four Euler steps, Flux2Scheduler and stock nodes. Image editing adds LoadImage, ImageScaleToTotalPixels, VAEEncode and ReferenceLatent. Other model families require their own workflow; selecting an arbitrary diffusion model filename is insufficient.
 

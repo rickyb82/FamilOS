@@ -25,7 +25,7 @@ def image_permission_error(policy, provider):
 
 
 @register("generate_image", "Genera un’immagine con l’AI configurata in FamilOS: FLUX locale su ComfyUI oppure OpenAI. Puoi scegliere il provider.",
-    {"type":"object","properties":{"prompt":{"type":"string"},"reference_file_id":{"type":"string","description":"ID di una propria immagine da modificare con FLUX locale. Descrivi nel prompt cambiamenti e resa desiderata."},"provider":{"type":"string","enum":["auto","comfyui","openai"]},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]}},"required":["prompt"]},
+    {"type":"object","properties":{"prompt":{"type":"string"},"reference_file_id":{"type":"string","description":"ID di una propria immagine da modificare. FLUX ha priorità; OpenAI solo su scelta manuale o fallback autorizzato. Descrivi cambiamenti e resa desiderata."},"provider":{"type":"string","enum":["auto","comfyui","openai"]},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]}},"required":["prompt"]},
     usage_kind="image")
 async def generate_image(args: dict, ctx: ToolContext) -> ToolResult:
     try: provider = resolve_image_provider(args.get('provider') or 'auto')
@@ -34,12 +34,10 @@ async def generate_image(args: dict, ctx: ToolContext) -> ToolResult:
         return ToolResult(error, is_error=True)
     if provider == 'openai' and not settings.openai_api_key:
         return ToolResult('Configura OpenAI per generare immagini.', is_error=True)
-    if provider == 'comfyui' and not settings.comfyui_url:
+    if provider == 'comfyui' and not settings.comfyui_url and not settings.comfyui_fallback_openai:
         return ToolResult('Configura ComfyUI nelle impostazioni AI di FamilOS.', is_error=True)
     reference = None
     if reference_id := args.get('reference_file_id'):
-        if provider != 'comfyui':
-            return ToolResult('La modifica delle proprie foto usa FLUX locale: scegli ComfyUI.', is_error=True)
         asset = await ctx.db.get(FileAsset, reference_id)
         if not asset or asset.owner_id != ctx.user.id or not asset.mime.startswith('image/'):
             return ToolResult('Immagine di riferimento non disponibile per il tuo profilo.', is_error=True)
@@ -67,17 +65,31 @@ async def generate_image(args: dict, ctx: ToolContext) -> ToolResult:
     if ctx.policy.get("moderation"):
         prompt = "Illustrazione sicura e adatta ai bambini. " + prompt
     try:
+        fallback_reason = None
         if provider == 'comfyui':
-            from ..services.comfyui_images import generate
-            if reference is None:
-                data = await generate(prompt, args.get('size') or '1024x1024')
-            else:
-                data = await generate(prompt, args.get('size') or '1024x1024', reference=reference)
-            model = settings.comfyui_unet
-        else:
+            from ..services.comfyui_images import generate, LocalImageUnavailable
+            try:
+                if reference is None:
+                    data = await generate(prompt, args.get('size') or '1024x1024')
+                else:
+                    data = await generate(prompt, args.get('size') or '1024x1024', reference=reference)
+                model = settings.comfyui_unet
+            except LocalImageUnavailable as exc:
+                if not settings.comfyui_fallback_openai:
+                    return ToolResult(str(exc) + '. Fallback OpenAI disattivato.', is_error=True)
+                if denied := image_permission_error(ctx.policy, 'openai'):
+                    return ToolResult(str(exc) + '. ' + denied, is_error=True)
+                if not settings.openai_api_key:
+                    return ToolResult(str(exc) + '. Configura OpenAI per abilitare il fallback.', is_error=True)
+                fallback_reason = str(exc)
+                provider = 'openai'
+        if provider == 'openai':
             from openai import AsyncOpenAI
-            response = await AsyncOpenAI(api_key=settings.openai_api_key).images.generate(
-                model=settings.image_model, prompt=prompt, size=args.get("size") or "1024x1024", n=1)
+            client = AsyncOpenAI(api_key=settings.openai_api_key)
+            if reference is None:
+                response = await client.images.generate(model=settings.image_model, prompt=prompt, size=args.get("size") or "1024x1024", n=1)
+            else:
+                response = await client.images.edit(model=settings.image_model, image=('reference.png', reference, 'image/png'), prompt=prompt, size=args.get("size") or "1024x1024", n=1)
             encoded = response.data[0].b64_json
             if not encoded:
                 return ToolResult("OpenAI non ha restituito l'immagine.", is_error=True)
@@ -95,7 +107,8 @@ async def generate_image(args: dict, ctx: ToolContext) -> ToolResult:
         await workspace.place_in_conversation(ctx.db, asset)
         ctx.db.add(asset)
         await ctx.db.commit()
-        return ToolResult("Immagine generata con " + ('FLUX locale su ComfyUI.' if provider == 'comfyui' else 'OpenAI.'), artifacts=[{"type":"image","file_id":identifier,"url":f"/files/{identifier}","mime":"image/png"}],
-            usage={"provider":provider,"model":model,"detail":"immagine"})
+        message = 'FLUX non disponibile: immagine creata con OpenAI.' if fallback_reason else 'Immagine creata con ' + ('FLUX locale su ComfyUI.' if provider == 'comfyui' else 'OpenAI.')
+        return ToolResult(message, artifacts=[{"type":"image","file_id":identifier,"url":f"/files/{identifier}","mime":"image/png"}],
+            usage={"provider":provider,"model":model,"detail":"immagine (fallback da FLUX)" if fallback_reason else "immagine", "fallback_reason":fallback_reason})
     except Exception as error:
         return ToolResult(f"Generazione immagine non riuscita: {error}", is_error=True)

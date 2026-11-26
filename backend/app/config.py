@@ -83,6 +83,7 @@ class Settings(BaseSettings):
     web_search_model_openai: str = "gpt-4.1-mini"
     image_provider: str = "auto"          # openai | comfyui
     comfyui_url: str = ""
+    comfyui_fallback_openai: bool = True
     comfyui_unet: str = "flux-2-klein-9b.safetensors"
     comfyui_clip: str = "qwen_3_8b.safetensors"
     comfyui_vae: str = "flux2-vae.safetensors"

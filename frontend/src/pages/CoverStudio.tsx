@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { del, get, post } from '../lib/api'
 import './CoverStudio.css'
 
-type Artwork = { id: string; title: string; prompt: string; style: string; created: number }
+type Artwork = { id: string; title: string; prompt: string; style: string; created: number; provider?: string; fallback_reason?: string }
 type Job = { id: string; status: string; image_id?: string; error?: string }
 type Device = { id: string; name: string; created: number }
 const root = '/cover/v1'
@@ -47,7 +47,7 @@ export default function CoverStudio() {
   async function generate() {
     setBusy(true); setError('')
     try {
-      const next = await post<Job>(`${root}/generate`, { request_id: crypto.randomUUID(), prompt: prompt.trim(), style, provider: referenceId ? 'comfyui' : provider, ...(referenceId ? { reference_file_id: referenceId } : {}) })
+      const next = await post<Job>(`${root}/generate`, { request_id: crypto.randomUUID(), prompt: prompt.trim(), style, provider, ...(referenceId ? { reference_file_id: referenceId } : {}) })
       if (!alive.current) return
       setJob(next); track(next.id)
     } catch (e: any) { setError(e.message); setBusy(false) }
@@ -58,7 +58,7 @@ export default function CoverStudio() {
     try {
       const form = new FormData(); form.append('file', file)
       const next = await post<{ file_id: string }>(`${root}/references`, form)
-      setReferenceId(next.file_id); setReferenceName(file.name); setProvider('comfyui'); setStyle('photo')
+      setReferenceId(next.file_id); setReferenceName(file.name); setStyle('photo')
     } catch (e: any) { setError(e.message) } finally { setUploading(false) }
   }
   async function pairPhone() {
@@ -77,16 +77,16 @@ export default function CoverStudio() {
       <div className="cover-card"><h2>I tuoi dispositivi</h2>{!devices.length && <p>Nessun iPhone ancora associato.</p>}{devices.map(d => <div className="cover-device" key={d.id}><div><strong>{d.name}</strong><small>Associato il {new Date(d.created * 1000).toLocaleDateString('it-IT')}</small></div><button onClick={async () => { try { await del(`${root}/devices/${d.id}`); await refresh() } catch (e: any) { setError(e.message) } }}>Revoca</button></div>)}</div></section> : <>
       <div className="cover-workspace"><section className="cover-hero" aria-label="Anteprima circolare"><span className="cover-eyebrow">LA TUA PROSSIMA COVER</span>
         <div className="cover-orbit"><div className="cover-disc">{artwork ? <img src={content(artwork.id)} alt={artwork.title} /> : <div className="cover-empty-mark">✳<small>Una nuova idea.<br />Un nuovo lato di te.</small></div>}</div><span className="cover-orbit-dot" /></div>
-        <div className="cover-hero-caption"><strong>{artwork ? artwork.title : 'Fatta per essere tua.'}</strong><span>{artwork ? new Date(artwork.created * 1000).toLocaleString('it-IT') : 'Crea la prima immagine con Emily.'}</span></div>
+        <div className="cover-hero-caption"><strong>{artwork ? artwork.title : 'Fatta per essere tua.'}</strong><span>{artwork ? new Date(artwork.created * 1000).toLocaleString('it-IT') : 'Crea la prima immagine con Emily.'}</span>{artwork?.provider && <span>{artwork.provider === 'comfyui' ? 'Creata con FLUX locale' : artwork.fallback_reason ? 'Creata con OpenAI · FLUX non disponibile' : 'Creata con OpenAI'}</span>}</div>
       </section><section className="cover-create cover-card"><span className="cover-eyebrow">DALL’IDEA ALL’IMMAGINE</span><h2>Cosa vuoi portare<br />sulla tua cover?</h2><p>Descrivi un’idea. Al resto pensa l’AI di FamilOS.</p>
         <label htmlFor="cover-reference">Oppure parti da una tua foto</label><input id="cover-reference" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy || uploading} onChange={e => uploadReference(e.target.files?.[0])} />
         {uploading && <p role="status">Caricamento della foto su FamilOS…</p>}
-        {referenceId && <p className="cover-reference-note">{referenceName} · modifica con FLUX locale <button onClick={() => { setReferenceId(''); setReferenceName('') }} disabled={busy}>Rimuovi foto</button></p>}
+        {referenceId && <p className="cover-reference-note">{referenceName} · foto di riferimento <button onClick={() => { setReferenceId(''); setReferenceName('') }} disabled={busy}>Rimuovi foto</button></p>}
         <label htmlFor="cover-prompt">{referenceId ? 'Cosa cambiare e quale resa desideri?' : 'La tua idea'}</label><textarea id="cover-prompt" maxLength={2000} value={prompt} onChange={e => setPrompt(e.target.value)} placeholder={referenceId ? 'Mantieni il soggetto, cambia lo sfondo con un bosco autunnale. Resa cinematografica, luce calda…' : 'Un astronauta che pesca stelle, un paesaggio lunare, il mio animale preferito…'} />
-        <label htmlFor="cover-provider">Generatore</label><select id="cover-provider" value={provider} disabled={!!referenceId} onChange={e => setProvider(e.target.value)}><option value="auto">Predefinito di FamilOS</option><option value="comfyui">FLUX · ComfyUI locale</option><option value="openai">OpenAI</option></select>
+        <label htmlFor="cover-provider">Generatore</label><select id="cover-provider" value={provider} onChange={e => setProvider(e.target.value)}><option value="auto">Predefinito di FamilOS</option><option value="comfyui">FLUX · ComfyUI locale</option><option value="openai">OpenAI</option></select>
         <div className="cover-styles" aria-label="Stile dell’immagine">{styles.map(([id, label]) => <button key={id} aria-pressed={style === id} onClick={() => setStyle(id)}>{label}</button>)}</div>
-        <button className="cover-primary" disabled={busy || uploading || prompt.trim().length < 3} onClick={generate}>{busy ? 'Creazione in corso…' : referenceId ? '✦ Modifica con FLUX locale' : '✦ Genera con FamilOS'}<span>↗</span></button>
-        <p className="cover-note">{busy ? 'Puoi continuare a usare il telefono: l’immagine viene creata sul server.' : 'Le immagini create qui compaiono anche nell’app iPhone.'}</p>
+        <button className="cover-primary" disabled={busy || uploading || prompt.trim().length < 3} onClick={generate}>{busy ? 'Creazione in corso…' : referenceId ? '✦ Modifica con FamilOS' : '✦ Genera con FamilOS'}<span>↗</span></button>
+        <p className="cover-note">{busy ? 'Puoi continuare a usare il telefono: l’immagine viene creata sul server.' : 'FLUX ha la priorità. OpenAI solo su scelta manuale o se FLUX non è disponibile.'}</p>
         {job?.status === 'completed' && <p className="cover-success" role="status">Pronta nella galleria. Aprila sull’iPhone e premi «Invia alla cover».</p>}
       </section></div>
       <section className="cover-library"><header><div><span className="cover-eyebrow">LE TUE CREAZIONI</span><h2>Una galleria tutta tua.</h2></div><button onClick={() => refresh().catch(e => setError(e.message))}>Aggiorna ↻</button></header>

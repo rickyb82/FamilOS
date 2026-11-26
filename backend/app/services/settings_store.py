@@ -44,6 +44,7 @@ MANAGED_KEYS: dict[str, tuple[str, bool]] = {'passkeys': ('Passkey abilitate (0 
  'web_search_provider': ('Motore di ricerca web', False),
  'searxng_url': ('Indirizzo SearXNG (ricerca web in casa)', False),
  'web_search_summarize': ('Ricerca web: riassunto pagine con modello locale (auto/none)', False),
+ 'comfyui_fallback_openai': ('Usa OpenAI se FLUX non è disponibile', False),
  'comfyui_url': ('Indirizzo ComfyUI locale', False),
  'comfyui_unet': ('Modello FLUX (diffusion_models)', False),
  'comfyui_clip': ('Encoder FLUX (text_encoders)', False),

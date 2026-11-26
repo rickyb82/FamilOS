@@ -46,6 +46,7 @@ async def main():
   for key in ('comfyui_url','comfyui_unet','comfyui_clip','comfyui_vae'):
    await settings_store.set_value(db,key,cfg[key],user.id)
   await settings_store.set_value(db,'image_provider','comfyui',user.id)
+  await settings_store.set_value(db,'comfyui_fallback_openai','true',user.id)
   await db.commit()
   await settings_store.apply(db)
   module.configure(True)
