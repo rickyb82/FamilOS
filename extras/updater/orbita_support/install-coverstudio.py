@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 
 def main():
@@ -56,6 +57,17 @@ async def main():
 asyncio.run(main())
 '''
     result = subprocess.run(['docker', 'compose', 'exec', '-T', 'familos-backend', 'python', '-c', script, json.dumps(config)], cwd='/opt/orbita', check=True, stdout=subprocess.PIPE, text=True)
+    # The configuration above runs in an isolated process. Restart the API only
+    # after the database commit so its lifespan loads the new provider settings.
+    subprocess.run(['docker', 'compose', 'restart', '--no-deps', 'familos-backend'], cwd='/opt/orbita', check=True)
+    health = ['docker', 'compose', 'exec', '-T', 'familos-backend', 'python', '-c', "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=3)"]
+    for attempt in range(60):
+        ready = subprocess.run(health, cwd='/opt/orbita', stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if ready.returncode == 0:
+            break
+        time.sleep(2)
+    else:
+        raise RuntimeError('Cover Studio configurato, ma il servizio API non è tornato disponibile')
     report = stage / 'result.json'
     report.write_text(result.stdout)
     report.chmod(0o600)
