@@ -33,6 +33,22 @@ for y in 0..<128 { for x in 0..<32 { let i = (y * 128 + x) * 4; paper[i] = 207; 
 let paperCodes = CoverRaster.codes(rgba: paper, width: 128, height: 128, dither: true, inks: CoverRaster.printWorkingColours, preservePaper: true)
 for y in 0..<128 { for x in 32..<128 { require(paperCodes[y * 128 + x] == 1, "Error diffusion coloured clean source paper") } }
 let ordered: [UInt8] = [0, 1, 2, 3, 3, 2, 1, 0]
+// Green garments must not gain red/orange pixels or the excessive yellow of
+// the previous profile. Neutral tones, skin and red artwork retain conversion.
+for color in [(244, 171, 137), (141, 92, 61), (128, 128, 128), (245, 232, 186), (207, 58, 61)] {
+    let input = flat(color)
+    let before = CoverRaster.codes(rgba: input, width: 128, height: 128, dither: true, inks: CoverRaster.printWorkingColours, preservePaper: true)
+    let after = CoverRaster.codes(rgba: input, width: 128, height: 128, dither: true, inks: CoverRaster.printWorkingColours, preservePaper: true, projectGreens: true)
+    require(before == after, "Green compensation changed non-green source colours")
+}
+for color in [(60, 115, 74), (30, 90, 40), (95, 145, 100)] {
+    let input = flat(color)
+    let before = CoverRaster.codes(rgba: input, width: 128, height: 128, dither: true, inks: CoverRaster.printWorkingColours, preservePaper: true)
+    let after = CoverRaster.codes(rgba: input, width: 128, height: 128, dither: true, inks: CoverRaster.printWorkingColours, preservePaper: true, projectGreens: true)
+    require(!after.contains(3), "Green source acquired red pixels")
+    require(after.filter { $0 == 2 }.count < before.filter { $0 == 2 }.count, "Green garment retained excessive yellow")
+    require(after.contains(0) && after.contains(1), "Green shadow detail collapsed")
+}
 require(CoverRaster.wire(codes: ordered, width: 4, height: 2) == Data([0xE4, 0x1B]), "Wire code order changed")
 let generated = (0..<160000).map { UInt8(($0 * 31 + $0 / 400) % 4) }
 let wire = CoverRaster.wire(codes: generated, width: 400, height: 400)
@@ -62,4 +78,4 @@ require(CoverFraming(rotation: 270).constrained(image: CGSize(width: 400, height
 let frame = CoverFraming(zoom: 2.6, rotation: 37, offsetX: 0.1, offsetY: -0.2)
 let restored = try JSONDecoder().decode(CoverFraming.self, from: JSONEncoder().encode(frame))
 require(restored == frame, "Framing persistence changed")
-print("PASS: palette identity, skin/shadow averages, wire pixel equivalence, circular coverage, framing persistence")
+print("PASS: palette identity, skin/shadow averages, green compensation, wire pixel equivalence, circular coverage, framing persistence")

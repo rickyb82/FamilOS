@@ -32,7 +32,9 @@ Protocol references: [official ComfyUI API example](https://github.com/Comfy-Org
 
 ## Native build and device scope
 
-The owner-tested cover is **SN3G-31-V200**. Wire images are 400×400, 2 bits per pixel, with vertically ordered packed rows and valid LZO1X blocks. The source editor retains original RGB colors; the conversion preview shows the device bitmap. Ordinary rectangular imports are inscribed in the circular aperture to keep the entire image visible. Generated circular artwork uses the full circular area.
+The owner-tested cover is **SN3G-31-V200**. Wire images are 400×400, 2 bits per pixel, with vertically ordered packed rows and valid LZO1X blocks. Studio and its framing editor display the source in RGB. Users can zoom, pan and rotate freely within a filled circular aperture, without an added white border. The technical pixel preview is available under Settings → NFC diagnostics.
+
+The empirical print profile uses conversion anchors fitted to a reference transfer from the original app. Version 2 adds green-source compensation to reduce excess yellow and avoid red contamination in green garments; it leaves non-green source colours unchanged before error diffusion. This is not a manufacturer calibration or a guarantee of matching every photograph. Physical comparison of the revised green rendering remains required.
 
 The private owner-specific `RecordedCoverTransfer.json` build resource holds the validated NFC transaction template, cover identifier and byte-exact reference. It is intentionally absent from this repository. Build the personalized app with `python3 generate_project.py --fixture /private/path/RecordedCoverTransfer.json`, then use Xcode with a Developer team and NFC provisioning. Generate the public project without `--fixture` before committing. An unconfigured public build cannot send NFC commands; it does not guess identifiers or device commands.
 
