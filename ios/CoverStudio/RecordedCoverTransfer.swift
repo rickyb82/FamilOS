@@ -37,9 +37,9 @@ final class RecordedCoverTransfer: NSObject, ObservableObject, NFCTagReaderSessi
     @Published private(set) var hasCustomImage = false
     @Published private(set) var completed = false
     private var capturedCommands: [Data] = []
-    private var selectedImage: UIImage?
-    private var selectedAlreadyCircular = false
-    private var selectedArtworkScale: CGFloat = 1
+    @Published private(set) var framingImage: UIImage?
+    @Published private(set) var framing = CoverFraming()
+    @Published var showFraming = false
     private var flipExtractedRows = false
     private var fixture: Fixture?
     private var commands: [Data] = []
@@ -120,10 +120,10 @@ final class RecordedCoverTransfer: NSObject, ObservableObject, NFCTagReaderSessi
         prepareImageData(data, margin: margin, alreadyCircular: true, artworkScale: 1.10)
     }
 
-    func prepareImageData(_ data: Data, margin: Int, alreadyCircular: Bool = false, artworkScale: CGFloat = 1) {
+    func prepareImageData(_ data: Data, margin: Int, alreadyCircular: Bool = false, artworkScale: CGFloat = 1, framing: CoverFraming = CoverFraming(), openEditor: Bool = true) {
         guard !busy, !preparing, codecReady else { return }
         preparing = true
-        status = "Preparazione dell’immagine intera…"
+        status = "Preparazione dell’immagine…"
         let template = capturedCommands
         let flip = flipExtractedRows
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -134,19 +134,18 @@ final class RecordedCoverTransfer: NSObject, ObservableObject, NFCTagReaderSessi
                         kCGImageSourceCreateThumbnailWithTransform: true,
                         kCGImageSourceThumbnailMaxPixelSize: 1600] as CFDictionary) else { throw CoverImageCodec.Failure.invalidImage }
                 let image = UIImage(cgImage: thumbnail)
-                let prepared = try CoverImageCodec.prepare(image, margin: margin, flipExtractedRows: flip, template: template, fitInsideCircle: !alreadyCircular, artworkScale: artworkScale)
+                let crop = framing.constrained(image: image.size)
+                let prepared = try CoverImageCodec.prepare(image, margin: 0, flipExtractedRows: flip, template: template, framing: crop)
+                if let url = self?.reportURL.deletingLastPathComponent().appendingPathComponent("selected-cover.png"), let png = image.pngData() {
+                    try? png.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                }
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    self.selectedImage = image
-                    self.selectedAlreadyCircular = alreadyCircular
-                    self.selectedArtworkScale = artworkScale
-                    if let png = image.pngData() {
-                        let url = self.reportURL.deletingLastPathComponent().appendingPathComponent("selected-cover.png")
-                        try? png.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                        UserDefaults.standard.set(alreadyCircular, forKey: "cover.selectedCircular")
-                        UserDefaults.standard.set(Double(artworkScale), forKey: "cover.selectedScale")
-                    }
+                    self.framingImage = image
+                    self.framing = crop
+                    self.persistFraming(crop)
                     self.acceptPrepared(prepared)
+                    self.showFraming = openEditor
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -157,19 +156,25 @@ final class RecordedCoverTransfer: NSObject, ObservableObject, NFCTagReaderSessi
         }
     }
 
-    func updateMargin(_ margin: Int) {
-        guard !busy, !preparing, let image = selectedImage else { return }
+    private func persistFraming(_ framing: CoverFraming) {
+        if let data = try? JSONEncoder().encode(framing) { UserDefaults.standard.set(data, forKey: "cover.framing") }
+    }
+
+    func applyFraming(_ requested: CoverFraming) {
+        guard !busy, !preparing, let image = framingImage else { return }
         preparing = true
-        let flip = flipExtractedRows
-        let template = capturedCommands
-        let fitInsideCircle = !selectedAlreadyCircular
-        let artworkScale = selectedArtworkScale
+        showFraming = false
+        let crop = requested.constrained(image: image.size)
+        let flip = flipExtractedRows, template = capturedCommands
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Result { try CoverImageCodec.prepare(image, margin: margin, flipExtractedRows: flip, template: template, fitInsideCircle: fitInsideCircle, artworkScale: artworkScale) }
+            let result = Result { try CoverImageCodec.prepare(image, margin: 0, flipExtractedRows: flip, template: template, framing: crop) }
             DispatchQueue.main.async {
                 guard let self else { return }
                 switch result {
-                case .success(let prepared): self.acceptPrepared(prepared)
+                case .success(let prepared):
+                    self.framing = crop
+                    self.persistFraming(crop)
+                    self.acceptPrepared(prepared)
                 case .failure: self.preparing = false; self.status = "Preparazione immagine non riuscita"
                 }
             }
@@ -179,7 +184,7 @@ final class RecordedCoverTransfer: NSObject, ObservableObject, NFCTagReaderSessi
     func useCapturedImage() {
         guard !busy, !preparing else { return }
         commands = capturedCommands
-        selectedImage = nil
+        framingImage = nil
         preview = nil
         encodedPreview = nil
         hasCustomImage = false
@@ -195,7 +200,7 @@ final class RecordedCoverTransfer: NSObject, ObservableObject, NFCTagReaderSessi
         encodedPreview = prepared.preview
         hasCustomImage = true
         preparing = false
-        status = "Immagine pronta · contenuto intero, senza ritaglio"
+        status = "Immagine pronta · inquadratura scelta da te"
         // Only the prepared display-sized preview is kept in the app's own documents.
         if let png = prepared.preview.pngData() {
             let url = reportURL.deletingLastPathComponent().appendingPathComponent("cover-prepared-preview.png")
@@ -212,7 +217,7 @@ final class RecordedCoverTransfer: NSObject, ObservableObject, NFCTagReaderSessi
             var match: CoverImageCodec.Prepared?
             var flipped = false
             for option in [false, true] {
-                if let prepared = try? CoverImageCodec.prepare(image, margin: 0, flipExtractedRows: option, template: template, fitInsideCircle: false),
+                if let prepared = try? CoverImageCodec.prepare(image, margin: 0, flipExtractedRows: option, template: template, fitInsideCircle: false, capturedReference: true),
                    CoverImageCodec.digest(prepared.wire) == expected {
                     match = prepared
                     flipped = option
@@ -233,8 +238,8 @@ final class RecordedCoverTransfer: NSObject, ObservableObject, NFCTagReaderSessi
                 if match != nil {
                     let url = self.reportURL.deletingLastPathComponent().appendingPathComponent("selected-cover.png")
                     if let data = try? Data(contentsOf: url) {
-                        let storedScale = UserDefaults.standard.double(forKey: "cover.selectedScale")
-                        self.prepareImageData(data, margin: 0, alreadyCircular: UserDefaults.standard.bool(forKey: "cover.selectedCircular"), artworkScale: CGFloat(storedScale > 0 ? storedScale : 1))
+                        let crop = UserDefaults.standard.data(forKey: "cover.framing").flatMap { try? JSONDecoder().decode(CoverFraming.self, from: $0) } ?? CoverFraming()
+                        self.prepareImageData(data, margin: 0, framing: crop, openEditor: false)
                     }
                 }
                 if match == nil { self.status = "Verifica orientamento immagine non riuscita; resta disponibile l’immagine campionata" }

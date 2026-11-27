@@ -16,7 +16,6 @@ struct CoverStudioView: View {
     @State private var showScanner = false
     @State private var showGenerator = false
     @State private var photo: PhotosPickerItem?
-    @State private var margin = 0.0
     @State private var pairText = ""
     @State private var loadingArtwork = false
     @State private var title = "La tua prossima cover."
@@ -34,6 +33,11 @@ struct CoverStudioView: View {
         .sheet(isPresented: $showScanner) {
             QRScanner { text in showScanner = false; Task { await cloud.pair(text) } }.ignoresSafeArea()
         }
+        .sheet(isPresented: $transfer.showFraming) {
+            if let image = transfer.framingImage {
+                CoverFramingEditor(image: image, initial: transfer.framing, onConfirm: transfer.applyFraming)
+            }
+        }
         .sheet(isPresented: $showGenerator) {
             CoverGenerator(cloud: cloud, onPair: { showGenerator = false; tab = 2 })
         }
@@ -41,12 +45,12 @@ struct CoverStudioView: View {
             guard case .success(let url) = result else { return }
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            if let data = try? Data(contentsOf: url) { title = url.deletingPathExtension().lastPathComponent; transfer.prepareImageData(data, margin: Int(margin)); tab = 0 }
+            if let data = try? Data(contentsOf: url) { title = url.deletingPathExtension().lastPathComponent; transfer.prepareImageData(data, margin: 0); tab = 0 }
         }
         .onChange(of: photo) { _, item in
             Task {
                 if let data = try? await item?.loadTransferable(type: Data.self) {
-                    title = "La tua fotografia"; transfer.prepareImageData(data, margin: Int(margin)); tab = 0
+                    title = "La tua fotografia"; transfer.prepareImageData(data, margin: 0); tab = 0
                 }
             }
         }
@@ -75,16 +79,14 @@ struct CoverStudioView: View {
                     eyebrow("LA TUA PROSSIMA COVER")
                     ZStack {
                         Circle().stroke(ink.opacity(0.12), lineWidth: 1).padding(1)
-                        Circle().fill(Color.white).padding(13).shadow(color: ink.opacity(0.14), radius: 20, y: 13)
                         if let image = transfer.preview {
-                            Image(uiImage: image).resizable().scaledToFit().clipShape(Circle()).padding(17)
+                            Image(uiImage: image).resizable().scaledToFit().clipShape(Circle())
                         } else {
                             VStack(spacing: 12) {
                                 Image(systemName: "sparkles").font(.system(size: 66, weight: .light)).foregroundStyle(accent)
                                 Text("Una nuova idea.\nUn nuovo lato di te.").font(.system(size: 21, weight: .semibold, design: .rounded)).multilineTextAlignment(.center)
                             }.padding(45)
                         }
-                        Circle().fill(accent).frame(width: 11, height: 11).offset(x: 114, y: -93)
                         if transfer.preparing || loadingArtwork { ProgressView().padding(20).background(.regularMaterial, in: Circle()) }
                     }.frame(maxWidth: 310).aspectRatio(1, contentMode: .fit)
                     Text(title).font(.system(size: 17, weight: .semibold, design: .rounded)).lineLimit(2).multilineTextAlignment(.center)
@@ -101,14 +103,19 @@ struct CoverStudioView: View {
                             if transfer.busy { ProgressView(value: transfer.progress).tint(accent); Text(transfer.status).font(.caption).foregroundStyle(.secondary); Button("Interrompi invio", role: .cancel, action: transfer.cancel).font(.caption) }
                         }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.white, in: RoundedRectangle(cornerRadius: 18))
                     } else { Text(transfer.status).font(.caption).foregroundStyle(.secondary) }
-                    DisclosureGroup("Regola l’inquadratura") {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Margine bianco: \(Int(margin)) px").font(.subheadline)
-                            Slider(value: $margin, in: 0...40, step: 1) { editing in if !editing { transfer.updateMargin(Int(margin)) } }
-                            Text("L’immagine originale mantiene i suoi colori. La cover usa la propria resa e-ink.").font(.caption).foregroundStyle(.secondary)
-                            if let encoded = transfer.encodedPreview { Image(uiImage: encoded).resizable().interpolation(.none).scaledToFit().clipShape(Circle()).frame(maxWidth: 170).frame(maxWidth: .infinity) }
-                        }.padding(.top, 12)
-                    }.font(.subheadline).disabled(editingDisabled)
+                    Button { transfer.showFraming = true } label: {
+                        Label("Inquadra · zoom, posizione e rotazione", systemImage: "crop.rotate")
+                            .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    }.buttonStyle(.bordered).disabled(editingDisabled)
+                    DisclosureGroup("Anteprima e-ink · 4 colori") {
+                        if let encoded = transfer.encodedPreview {
+                            Image(uiImage: encoded).resizable().interpolation(.none).scaledToFit().clipShape(Circle())
+                                .frame(maxWidth: 290).frame(maxWidth: .infinity).padding(.top, 12)
+                        }
+                        Text("Bianco, nero, rosso e giallo. Le sfumature sono ricostruite con una trama di punti.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.font(.subheadline)
+
                 }
                 Button { showGenerator = true } label: {
                     HStack(spacing: 15) { Image(systemName: "sparkles").font(.title2); VStack(alignment: .leading, spacing: 5) { Text("Crea con FamilOS").font(.headline); Text("La tua immaginazione, sulla cover.").font(.caption) }; Spacer(); Image(systemName: "arrow.up.right") }.padding(21).foregroundStyle(ink).background(accent.opacity(0.17), in: RoundedRectangle(cornerRadius: 23))
@@ -146,7 +153,7 @@ struct CoverStudioView: View {
                         }.buttonStyle(.plain).disabled(editingDisabled)
                     }
                 }
-                Button { transfer.useGeneratedTest(margin: Int(margin)); title = "La volpe astronauta"; tab = 0 } label: { Label("La volpe astronauta · immagine di prova", systemImage: "star.circle").font(.subheadline) }.disabled(editingDisabled)
+                Button { transfer.useGeneratedTest(margin: 0); title = "La volpe astronauta"; tab = 0 } label: { Label("La volpe astronauta · immagine di prova", systemImage: "star.circle").font(.subheadline) }.disabled(editingDisabled)
             }.padding(23)
         }.background(paper).foregroundStyle(ink).navigationTitle("Galleria").navigationBarTitleDisplayMode(.inline)
             .refreshable { await cloud.refresh() }
@@ -178,7 +185,7 @@ struct CoverStudioView: View {
                 LabeledContent("Modello", value: "SN3G-31-V200")
                 LabeledContent("Collegamento", value: "NFC")
                 Text("Per inviare un’immagine, avvicina la parte superiore dell’iPhone alla cover e mantienila ferma fino alla conferma.").font(.caption).foregroundStyle(.secondary)
-                Button("Carica la volpe di prova") { transfer.useGeneratedTest(margin: Int(margin)); title = "La volpe astronauta"; tab = 0 }.disabled(editingDisabled)
+                Button("Carica la volpe di prova") { transfer.useGeneratedTest(margin: 0); title = "La volpe astronauta"; tab = 0 }.disabled(editingDisabled)
             }
             Section {
                 DisclosureGroup("Diagnosi NFC") {
@@ -202,7 +209,7 @@ struct CoverStudioView: View {
         defer { loadingArtwork = false }
         do {
             let data = try await cloud.image(item.id)
-            title = item.title; margin = 0
+            title = item.title
             imageProvider = item.provider == "comfyui" ? "Creata con FLUX locale" : item.provider == "openai" ? (item.fallback_reason == nil ? "Creata con OpenAI" : "Creata con OpenAI · FLUX non disponibile") : ""
             transfer.prepareImageData(data, margin: 0, alreadyCircular: true)
         } catch { cloud.error = error.localizedDescription }

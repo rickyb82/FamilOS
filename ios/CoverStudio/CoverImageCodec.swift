@@ -6,7 +6,7 @@ import CryptoKit
 enum CoverImageCodec {
     static let width = 400
     static let height = 400
-    static let palette: [(Int, Int, Int)] = [(0, 0, 0), (255, 255, 255), (255, 220, 0), (220, 30, 35)]
+    static let palette = CoverRaster.palette
     struct Prepared {
         let preview: UIImage
         let sourcePreview: UIImage
@@ -15,7 +15,7 @@ enum CoverImageCodec {
     }
     enum Failure: Error { case invalidImage, bitmap, template, blockSize }
 
-    static func prepare(_ image: UIImage, margin: Int, flipExtractedRows: Bool, template: [Data], fitInsideCircle: Bool = true, artworkScale: CGFloat = 1) throws -> Prepared {
+    static func prepare(_ image: UIImage, margin: Int, flipExtractedRows: Bool, template: [Data], fitInsideCircle: Bool = true, artworkScale: CGFloat = 1, framing: CoverFraming? = nil, capturedReference: Bool = false) throws -> Prepared {
         guard image.size.width > 0, image.size.height > 0 else { throw Failure.invalidImage }
         let inset = CGFloat(max(0, min(40, margin)))
         let available = CGFloat(width) - inset * 2
@@ -35,7 +35,15 @@ enum CoverImageCodec {
         let normalized = UIGraphicsImageRenderer(size: CGSize(width: CGFloat(width), height: CGFloat(height)), format: format).image { context in
             UIColor.white.setFill()
             context.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
-            image.draw(in: CGRect(x: (CGFloat(width) - size.width) / 2, y: (CGFloat(height) - size.height) / 2, width: size.width, height: size.height))
+            if let framing {
+                let crop = framing.constrained(image: image.size)
+                let drawn = crop.drawnSize(image: image.size, diameter: CGFloat(width))
+                context.cgContext.translateBy(x: CGFloat(width) * (0.5 + crop.offsetX), y: CGFloat(height) * (0.5 + crop.offsetY))
+                context.cgContext.rotate(by: crop.rotation * .pi / 180)
+                image.draw(in: CGRect(x: -drawn.width / 2, y: -drawn.height / 2, width: drawn.width, height: drawn.height))
+            } else {
+                image.draw(in: CGRect(x: (CGFloat(width) - size.width) / 2, y: (CGFloat(height) - size.height) / 2, width: size.width, height: size.height))
+            }
         }
         guard let source = normalized.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw Failure.bitmap }
         var rgba = [UInt8](repeating: 255, count: width * height * 4)
@@ -45,31 +53,14 @@ enum CoverImageCodec {
             return true
         }
         guard drawn else { throw Failure.bitmap }
-        var codes = [UInt8](repeating: 1, count: width * height)
-        for y in 0..<height {
-            let sy = flipExtractedRows ? height - 1 - y : y
-            for x in 0..<width {
-                let offset = (sy * width + x) * 4
-                let r = Int(rgba[offset]), g = Int(rgba[offset + 1]), b = Int(rgba[offset + 2])
-                var best = 0, distance = Int.max
-                for (index, color) in palette.enumerated() {
-                    let dr = r - color.0, dg = g - color.1, db = b - color.2
-                    let value = dr * dr + dg * dg + db * db
-                    if value < distance { distance = value; best = index }
-                }
-                codes[y * width + x] = UInt8(best)
-            }
-        }
-        var wire = Data(capacity: width * height / 4)
-        for y in (0..<height).reversed() {
-            for x in stride(from: 0, to: width, by: 4) {
-                let offset = y * width + x
-                wire.append((codes[offset] << 6) | (codes[offset + 1] << 4) | (codes[offset + 2] << 2) | codes[offset + 3])
-            }
-        }
+        // The saved reference PNG was visualized with approximate ink RGB values.
+        // Decode it exactly for orientation validation; it is not a photo conversion.
+        let inks = capturedReference ? [(0, 0, 0), (255, 255, 255), (255, 220, 0), (220, 30, 35)] : palette
+        let codes = CoverRaster.codes(rgba: rgba, width: width, height: height, flipRows: flipExtractedRows, dither: !capturedReference, inks: inks)
+        let wire = CoverRaster.wire(codes: codes, width: width, height: height)
         var rgbBytes = [UInt8](repeating: 0, count: width * height * 3)
         for (index, value) in codes.enumerated() {
-            let color = palette[Int(value)]
+            let color = inks[Int(value)]
             rgbBytes[index * 3] = UInt8(color.0)
             rgbBytes[index * 3 + 1] = UInt8(color.1)
             rgbBytes[index * 3 + 2] = UInt8(color.2)

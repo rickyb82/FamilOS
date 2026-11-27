@@ -1,0 +1,94 @@
+import Foundation
+import CoreGraphics
+
+/// Framing is expressed relative to the circular viewport, independent of screen size.
+struct CoverFraming: Codable, Equatable {
+    var zoom: Double = 1
+    var rotation: Double = 0
+    var offsetX: Double = 0
+    var offsetY: Double = 0
+
+    func constrained(image: CGSize) -> CoverFraming {
+        guard image.width > 0, image.height > 0 else { return CoverFraming() }
+        var result = self
+        result.zoom = zoom.isFinite ? min(8, max(1, zoom)) : 1
+        result.rotation = rotation.isFinite ? rotation.truncatingRemainder(dividingBy: 360) : 0
+        if result.rotation > 180 { result.rotation -= 360 }
+        if result.rotation < -180 { result.rotation += 360 }
+        let angle = result.rotation * .pi / 180
+        let c = cos(angle), s = sin(angle)
+        // The aperture is circular, so rotation does not change its required cover.
+        let scale = result.zoom / min(image.width, image.height)
+        let limitX = max(0, (image.width * scale - 1) / 2)
+        let limitY = max(0, (image.height * scale - 1) / 2)
+        let x = offsetX.isFinite ? offsetX : 0, y = offsetY.isFinite ? offsetY : 0
+        let localX = min(limitX, max(-limitX, c * x + s * y))
+        let localY = min(limitY, max(-limitY, -s * x + c * y))
+        result.offsetX = c * localX - s * localY
+        result.offsetY = s * localX + c * localY
+        return result
+    }
+
+    func drawnSize(image: CGSize, diameter: CGFloat) -> CGSize {
+        let scale = diameter / min(image.width, image.height) * constrained(image: image).zoom
+        return CGSize(width: image.width * scale, height: image.height * scale)
+    }
+}
+
+enum CoverRaster {
+    // Wire codes from the captured transfer: black, white, yellow, red.
+    static let palette: [(Int, Int, Int)] = [(0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 0)]
+
+    /// Serpentine Floyd–Steinberg diffuses RGB error, preserving local average
+    /// colour instead of replacing an entire skin/shadow region with a flat ink.
+    static func codes(rgba: [UInt8], width: Int, height: Int, flipRows: Bool = false, dither: Bool = true, inks: [(Int, Int, Int)] = palette) -> [UInt8] {
+        precondition(width > 0 && height > 0 && rgba.count == width * height * 4)
+        var output = [UInt8](repeating: 1, count: width * height)
+        var current = [Double](repeating: 0, count: (width + 2) * 3)
+        var next = current
+        for y in 0..<height {
+            let direction = y.isMultiple(of: 2) ? 1 : -1
+            for step in 0..<width {
+                let x = direction == 1 ? step : width - 1 - step
+                let sy = flipRows ? height - 1 - y : y
+                let input = (sy * width + x) * 4, error = (x + 1) * 3
+                let value = (0..<3).map { min(255, max(0, Double(rgba[input + $0]) + current[error + $0])) }
+                var best = 0, distance = Double.infinity
+                for (index, color) in inks.enumerated() {
+                    let dr = value[0] - Double(color.0), dg = value[1] - Double(color.1), db = value[2] - Double(color.2)
+                    let candidate = dr * dr + dg * dg + db * db
+                    if candidate < distance { distance = candidate; best = index }
+                }
+                output[y * width + x] = UInt8(best)
+                guard dither else { continue }
+                let ink = inks[best], components = [ink.0, ink.1, ink.2]
+                for channel in 0..<3 {
+                    let residual = value[channel] - Double(components[channel])
+                    if x + direction >= 0 && x + direction < width {
+                        current[error + direction * 3 + channel] += residual * 7 / 16
+                    }
+                    if y + 1 < height {
+                        if x - direction >= 0 && x - direction < width { next[error - direction * 3 + channel] += residual * 3 / 16 }
+                        next[error + channel] += residual * 5 / 16
+                        if x + direction >= 0 && x + direction < width { next[error + direction * 3 + channel] += residual / 16 }
+                    }
+                }
+            }
+            current = next
+            next = [Double](repeating: 0, count: (width + 2) * 3)
+        }
+        return output
+    }
+
+    static func wire(codes: [UInt8], width: Int, height: Int) -> Data {
+        precondition(width.isMultiple(of: 4) && codes.count == width * height && codes.allSatisfy { $0 < 4 })
+        var output = Data(capacity: width * height / 4)
+        for y in (0..<height).reversed() {
+            for x in stride(from: 0, to: width, by: 4) {
+                let offset = y * width + x
+                output.append((codes[offset] << 6) | (codes[offset + 1] << 4) | (codes[offset + 2] << 2) | codes[offset + 3])
+            }
+        }
+        return output
+    }
+}
