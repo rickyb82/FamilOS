@@ -36,6 +36,8 @@ final class RecordedCoverTransfer: NSObject, ObservableObject, NFCTagReaderSessi
     @Published private(set) var encodedPreview: UIImage?
     @Published private(set) var hasCustomImage = false
     @Published private(set) var completed = false
+    private var preparedWireSHA256: String?
+    private var preparedRenderProfile: String?
     private var capturedCommands: [Data] = []
     @Published private(set) var framingImage: UIImage?
     @Published private(set) var framing = CoverFraming()
@@ -101,11 +103,15 @@ final class RecordedCoverTransfer: NSObject, ObservableObject, NFCTagReaderSessi
         reader = session
         idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = true
-        report = ["schema": 1, "test": hasCustomImage ? "custom_image_aspect_fit" : "captured_same_image_transaction", "started_at": Self.now(),
+        report = ["schema": 1, "test": hasCustomImage ? "custom_image_manual_framing" : "captured_same_image_transaction", "started_at": Self.now(),
                   "phase": "scanning", "command_count": commands.count,
                   "completion_criterion": "SW9000 and final response matching the owner-confirmed successful display refresh",
                   "display_completion_verified": false]
-        report["image_source"] = hasCustomImage ? "selected_image_aspect_fit" : "captured_image"
+        if let preparedWireSHA256 { report["image_wire_sha256"] = preparedWireSHA256 }
+        if let preparedRenderProfile { report["image_render_profile"] = preparedRenderProfile }
+        report["app_build"] = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        report["framing"] = ["zoom": framing.zoom, "rotation": framing.rotation, "offset_x": framing.offsetX, "offset_y": framing.offsetY]
+        report["image_source"] = hasCustomImage ? "selected_image_manual_circle" : "captured_image"
         status = "Avvicina l’iPhone alla tua cover e tienilo fermo"
         session.alertMessage = "Tieni l’iPhone fermo sulla cover fino al termine dell’aggiornamento dell’immagine."
         save()
@@ -184,6 +190,8 @@ final class RecordedCoverTransfer: NSObject, ObservableObject, NFCTagReaderSessi
     func useCapturedImage() {
         guard !busy, !preparing else { return }
         commands = capturedCommands
+        preparedWireSHA256 = nil
+        preparedRenderProfile = nil
         framingImage = nil
         preview = nil
         encodedPreview = nil
@@ -195,6 +203,8 @@ final class RecordedCoverTransfer: NSObject, ObservableObject, NFCTagReaderSessi
 
     private func acceptPrepared(_ prepared: CoverImageCodec.Prepared) {
         commands = prepared.commands
+        preparedWireSHA256 = CoverImageCodec.digest(prepared.wire)
+        preparedRenderProfile = prepared.renderProfile
         completed = false
         preview = prepared.sourcePreview
         encodedPreview = prepared.preview

@@ -17,13 +17,21 @@ for (index, color) in CoverRaster.palette.enumerated() {
 }
 for color in [(244, 171, 137), (141, 92, 61), (128, 128, 128), (245, 232, 186)] {
     let data = flat(color), target = [Double(color.0), Double(color.1), Double(color.2)]
-    let dithered = CoverRaster.codes(rgba: data, width: 128, height: 128)
+    let dithered = CoverRaster.codes(rgba: data, width: 128, height: 128, dither: true)
     let result = average(dithered), previous = average(CoverRaster.codes(rgba: data, width: 128, height: 128, dither: false))
     let error = zip(result, target).map { abs($0 - $1) }.reduce(0, +)
     let prior = zip(previous, target).map { abs($0 - $1) }.reduce(0, +)
     require(error < 12 && error < prior * 0.15, "Local average colour lost: \(result) / \(target)")
     require(Set(dithered).count > 1, "Tone posterized instead of dithered")
 }
+require(Set(CoverRaster.codes(rgba: flat((244, 171, 137)), width: 128, height: 128)).count == 1, "Default conversion added unwanted dots")
+for (ink, code) in [((25, 32, 20), UInt8(0)), ((217, 204, 87), UInt8(2)), ((207, 58, 61), UInt8(3)), ((255, 255, 255), UInt8(1))] {
+    require(Set(CoverRaster.codes(rgba: flat(ink), width: 128, height: 128, dither: true, inks: CoverRaster.printWorkingColours, preservePaper: true)) == [code], "Print conversion anchor changed")
+}
+var paper = flat((255, 255, 255), width: 128, height: 128)
+for y in 0..<128 { for x in 0..<32 { let i = (y * 128 + x) * 4; paper[i] = 207; paper[i+1] = 58; paper[i+2] = 61 } }
+let paperCodes = CoverRaster.codes(rgba: paper, width: 128, height: 128, dither: true, inks: CoverRaster.printWorkingColours, preservePaper: true)
+for y in 0..<128 { for x in 32..<128 { require(paperCodes[y * 128 + x] == 1, "Error diffusion coloured clean source paper") } }
 let ordered: [UInt8] = [0, 1, 2, 3, 3, 2, 1, 0]
 require(CoverRaster.wire(codes: ordered, width: 4, height: 2) == Data([0xE4, 0x1B]), "Wire code order changed")
 let generated = (0..<160000).map { UInt8(($0 * 31 + $0 / 400) % 4) }

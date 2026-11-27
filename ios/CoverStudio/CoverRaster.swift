@@ -39,9 +39,13 @@ enum CoverRaster {
     // Wire codes from the captured transfer: black, white, yellow, red.
     static let palette: [(Int, Int, Int)] = [(0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 0)]
 
+    // Conversion anchors inferred from an original SN3G-31-V200 reference
+    // transfer. These are working-space values, not screen-preview RGB inks.
+    static let printWorkingColours: [(Int, Int, Int)] = [(25, 32, 20), (268, 245, 236), (217, 204, 87), (207, 58, 61)]
+
     /// Serpentine Floyd–Steinberg diffuses RGB error, preserving local average
     /// colour instead of replacing an entire skin/shadow region with a flat ink.
-    static func codes(rgba: [UInt8], width: Int, height: Int, flipRows: Bool = false, dither: Bool = true, inks: [(Int, Int, Int)] = palette) -> [UInt8] {
+    static func codes(rgba: [UInt8], width: Int, height: Int, flipRows: Bool = false, dither: Bool = false, inks: [(Int, Int, Int)] = palette, preservePaper: Bool = false) -> [UInt8] {
         precondition(width > 0 && height > 0 && rgba.count == width * height * 4)
         var output = [UInt8](repeating: 1, count: width * height)
         var current = [Double](repeating: 0, count: (width + 2) * 3)
@@ -52,6 +56,10 @@ enum CoverRaster {
                 let x = direction == 1 ? step : width - 1 - step
                 let sy = flipRows ? height - 1 - y : y
                 let input = (sy * width + x) * 4, error = (x + 1) * 3
+                if preservePaper && rgba[input] >= 248 && rgba[input + 1] >= 248 && rgba[input + 2] >= 248 {
+                    output[y * width + x] = 1
+                    continue
+                }
                 let value = (0..<3).map { min(255, max(0, Double(rgba[input + $0]) + current[error + $0])) }
                 var best = 0, distance = Double.infinity
                 for (index, color) in inks.enumerated() {

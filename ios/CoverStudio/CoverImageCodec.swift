@@ -12,6 +12,7 @@ enum CoverImageCodec {
         let sourcePreview: UIImage
         let wire: Data
         let commands: [Data]
+        let renderProfile: String
     }
     enum Failure: Error { case invalidImage, bitmap, template, blockSize }
 
@@ -55,19 +56,19 @@ enum CoverImageCodec {
         guard drawn else { throw Failure.bitmap }
         // The saved reference PNG was visualized with approximate ink RGB values.
         // Decode it exactly for orientation validation; it is not a photo conversion.
-        let inks = capturedReference ? [(0, 0, 0), (255, 255, 255), (255, 220, 0), (220, 30, 35)] : palette
-        let codes = CoverRaster.codes(rgba: rgba, width: width, height: height, flipRows: flipExtractedRows, dither: !capturedReference, inks: inks)
+        let inks = capturedReference ? [(0, 0, 0), (255, 255, 255), (255, 220, 0), (220, 30, 35)] : CoverRaster.printWorkingColours
+        let codes = CoverRaster.codes(rgba: rgba, width: width, height: height, flipRows: flipExtractedRows, dither: !capturedReference, inks: inks, preservePaper: !capturedReference)
         let wire = CoverRaster.wire(codes: codes, width: width, height: height)
         var rgbBytes = [UInt8](repeating: 0, count: width * height * 3)
         for (index, value) in codes.enumerated() {
-            let color = inks[Int(value)]
+            let color = (capturedReference ? inks : palette)[Int(value)]
             rgbBytes[index * 3] = UInt8(color.0)
             rgbBytes[index * 3 + 1] = UInt8(color.1)
             rgbBytes[index * 3 + 2] = UInt8(color.2)
         }
         let rgb = Data(rgbBytes)
         guard let provider = CGDataProvider(data: rgb as CFData), let preview = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 24, bytesPerRow: width * 3, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { throw Failure.bitmap }
-        return Prepared(preview: UIImage(cgImage: preview), sourcePreview: normalized, wire: wire, commands: try requests(wire: wire, template: template))
+        return Prepared(preview: UIImage(cgImage: preview), sourcePreview: normalized, wire: wire, commands: try requests(wire: wire, template: template), renderProfile: capturedReference ? "reference-identity" : "sn3g31-original-colour-ref-v1")
     }
 
     static func literalLZO(_ raw: Data) throws -> Data {

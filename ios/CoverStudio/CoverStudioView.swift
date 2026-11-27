@@ -107,14 +107,6 @@ struct CoverStudioView: View {
                         Label("Inquadra · zoom, posizione e rotazione", systemImage: "crop.rotate")
                             .frame(maxWidth: .infinity).padding(.vertical, 14)
                     }.buttonStyle(.bordered).disabled(editingDisabled)
-                    DisclosureGroup("Anteprima e-ink · 4 colori") {
-                        if let encoded = transfer.encodedPreview {
-                            Image(uiImage: encoded).resizable().interpolation(.none).scaledToFit().clipShape(Circle())
-                                .frame(maxWidth: 290).frame(maxWidth: .infinity).padding(.top, 12)
-                        }
-                        Text("Bianco, nero, rosso e giallo. Le sfumature sono ricostruite con una trama di punti.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }.font(.subheadline)
 
                 }
                 Button { showGenerator = true } label: {
@@ -191,6 +183,11 @@ struct CoverStudioView: View {
                 DisclosureGroup("Diagnosi NFC") {
                     Button("Leggi identità cover", action: probe.start).disabled(probe.busy || transfer.busy)
                     Text(probe.status).font(.caption)
+                    if let encoded = transfer.encodedPreview {
+                        DisclosureGroup("Anteprima tecnica dei pixel") {
+                            Image(uiImage: encoded).resizable().interpolation(.none).scaledToFit().clipShape(Circle()).frame(maxWidth: 250)
+                        }
+                    }
                     if probe.busy { Button("Interrompi lettura", action: probe.cancel) }
                     if !transfer.responses.isEmpty { ForEach(Array(transfer.responses.enumerated()), id: \.offset) { _, value in Text(value).font(.caption.monospaced()) } }
                 }
