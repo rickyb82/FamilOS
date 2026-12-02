@@ -28,6 +28,22 @@ complete alle finestre vuote. Non si uniscono o sommano fasi di intervalli diver
 I riposi disgiunti dello stesso giorno restano separati. La selezione è di sola
 lettura: conserva archivio grezzo e risultati precedenti.
 
+## Battito ordinario
+
+La raccolta AUTO pubblica lo storico tramite il callback nativo HR/HRV48.
+Il processore richiede anche il callback legacy daytime registrato dopo init;
+GENERAL_HR_OUTPUT da solo non supera la guardia iniziale. Il worker abilita le
+feature native11 e24 (numeri diversi dalle capability BLE) e conserva UTC,
+qualità0Good/1Average/2Bad, source e metadati. Il criterio originale è HR>0;
+non si applica al cuore il filtro SpO₂ quality==1. Il display conserva il proprio
+intervallo20–250BPM; gli altri output restano nel risultato nativo.
+
+La revisione del contratto forza una rielaborazione dei record già archiviati,
+senza riscaricarli dall’iPhone o cancellarli. La Home iPhone e la dashboard
+mostrano l’ultima misura ordinaria con la sua data; i risultati storici non
+vengono presentati come live. Errori specifici delle fasi sonno non eliminano
+un’acquisizione cardio nativa altrimenti riuscita.
+
 ## Alimentazione
 
 Home Pulse: Diario → Alimentazione. FamilOS: Allenamento → Alimentazione.

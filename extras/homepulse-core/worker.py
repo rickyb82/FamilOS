@@ -22,7 +22,40 @@ MAX_SLEEP_ERRORS = 16
 SLEEP_OUTPUT_BYTES = 200
 SENSOR_MAPPING_ABI = 'native-mapped-sensors-47-50-62-6a-v2'
 SLEEP_ABI = 'ecore-3.6.2-linux-x86_64-sleep-output-200-v1'
+HEART_ABI = 'ecore-3.6.2-general-hr-output-48-v1'
 SLEEP_CALLBACK = C.CFUNCTYPE(None, C.c_void_p, C.c_void_p)
+
+
+def _copy_heart_output(address):
+    # JNI HrHrvOutputInfo, generic emitter: 48 borrowed stack bytes.
+    # Do not dereference the input-statistics pointer at offset40.
+    if not address: raise ValueError('Null native heart output')
+    raw=C.string_at(address,48)
+    return {'native_abi':HEART_ABI,'timestamp_utc_seconds':struct.unpack_from('<Q',raw,0)[0],
+            'timezone_raw':struct.unpack_from('<i',raw,8)[0],
+            'heart_rate_bpm':struct.unpack_from('<I',raw,16)[0],
+            'hrv_raw':struct.unpack_from('<H',raw,20)[0],
+            'hrv_scaled_raw':struct.unpack_from('<H',raw,22)[0],
+            'source_raw':raw[24],'restorative_raw':raw[25],
+            'cqi_raw':struct.unpack_from('<i',raw,28)[0],
+            'pqi_raw':struct.unpack_from('<b',raw,32)[0],
+            'quality_raw':struct.unpack_from('<b',raw,33)[0],
+            'hrv_accuracy_raw':struct.unpack_from('<b',raw,34)[0],
+            'measurement_duration_minutes_raw':struct.unpack_from('<b',raw,35)[0],
+            'ibi_quality_raw':raw[36]}
+
+
+def _heart_capture(counts):
+    outputs=[];errors=[]
+    @SLEEP_CALLBACK
+    def capture(reference,address):
+        counts['heart_rate_outputs']+=1
+        try:
+            if len(outputs)>=MAX_RECORDS:raise ValueError('Heart output bound exceeded')
+            outputs.append(_copy_heart_output(address))
+        except Exception as exc:
+            if len(errors)<16:errors.append(str(exc))
+    return capture,outputs,errors
 
 
 def _bounded_sleep_string(address, max_chars):
@@ -160,6 +193,7 @@ def calculate(data, *, library_path='/native/libappecore-compat.so', source_inpu
     mapped, spo2, callback_errors = [], [], []
     callback_counts = Counter()
     capture_sleep, sleep_outputs, sleep_errors = _sleep_capture(callback_counts)
+    capture_heart, heart_outputs, heart_errors = _heart_capture(callback_counts)
     initialized = False
     lib = C.CDLL(library_path, mode=os.RTLD_NOW | os.RTLD_LOCAL)
     lib.ecore_get_version.argtypes = []
@@ -220,6 +254,15 @@ def calculate(data, *, library_path='/native/libappecore-compat.so', source_inpu
         lib.ecore_set_spo2_handler.argtypes = [CALLBACK]
         lib.ecore_set_spo2_handler.restype = None
         lib.ecore_set_spo2_handler(capture_spo2)
+        # The daytime processor checks that its legacy handler is registered
+        # even when GENERAL_HR_OUTPUT selects the generic48 output. JNI installs
+        # both too. Keep this handler alive; do not reinterpret its40byte ABI.
+        lib.ecore_set_daytime_hr_handler.argtypes=[CALLBACK]
+        lib.ecore_set_daytime_hr_handler.restype=None
+        lib.ecore_set_daytime_hr_handler(discard)
+        lib.ecore_set_hr_hrv_output_handler.argtypes=[C.c_void_p,CALLBACK]
+        lib.ecore_set_hr_hrv_output_handler.restype=None
+        lib.ecore_set_hr_hrv_output_handler(None,C.cast(capture_heart,CALLBACK))
         lib.ecore_set_feature.argtypes = [C.c_int, C.c_int]
         lib.ecore_set_feature.restype = C.c_int
         lib.ecore_get_feature.argtypes = [C.c_int, C.POINTER(C.c_int)]
@@ -229,6 +272,12 @@ def calculate(data, *, library_path='/native/libappecore-compat.so', source_inpu
         enabled = C.c_int(-1)
         if lib.ecore_get_feature(19, C.byref(enabled)) != 0 or enabled.value != 1:
             raise RuntimeError('Native SpO2 feature getter verification failed')
+        # Native feature IDs differ from BLE IDs:11=DAYTIME_HR,
+        #24=GENERAL_HR_OUTPUT. The original saver accepts HR>0 and preserves
+        # quality0/1/2 as Good/Average/Bad, not the SpO2 quality==1 gate.
+        for feature in (11,24):
+            if lib.ecore_set_feature(feature,1)!=0:raise RuntimeError('Native heart feature setter failed')
+            if lib.ecore_get_feature(feature,C.byref(enabled))!=0 or enabled.value!=1:raise RuntimeError('Native heart feature verification failed')
         lib.post_process_ring_events.argtypes = [C.c_void_p, C.c_void_p, C.c_uint, C.c_uint32,
                                                 C.c_uint64, TIMEMAP, C.POINTER(C.c_int32), C.POINTER(C.c_uint8)]
         lib.post_process_ring_events.restype = TimePair
@@ -301,6 +350,8 @@ def calculate(data, *, library_path='/native/libappecore-compat.so', source_inpu
                   'callback_errors': callback_errors,
                   'sleep_outputs': [], 'sleep_callback_errors': sleep_errors,
                   'sleep_capture_complete': False, 'sleep_native_abi': SLEEP_ABI,
+                  'heart_rate_outputs':[], 'heart_rate_callback_errors':heart_errors,
+                  'heart_rate_native_abi':HEART_ABI,'heart_rate_capture_complete':False,
                   'spo2_outputs': spo2 if process_result is True and not callback_errors else [],
                   'mapped_temperatures': temperatures,'mapped_sensor_records':sensor_times,'sensor_mapping_abi':SENSOR_MAPPING_ABI, 'deinit_returned': False,
                   'medical_validation_claimed': False, 'user_profile_used': False, 'published_as_valid_measurement': False, 'architecture': 'x86_64',
@@ -327,6 +378,8 @@ def calculate(data, *, library_path='/native/libappecore-compat.so', source_inpu
                 result['status'] = 'native_processing_failed'
         result['sleep_capture_complete'] = bool(success and not sleep_errors)
         result['sleep_outputs'] = sleep_outputs if result['sleep_capture_complete'] else []
+        result['heart_rate_capture_complete']=bool(success and not heart_errors)
+        result['heart_rate_outputs']=heart_outputs if result['heart_rate_capture_complete'] else []
         result['gen3_sleep'] = extract_gen3_sleep(frames, mapped, verified=success)
     return result
 

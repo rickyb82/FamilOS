@@ -330,6 +330,20 @@ struct HeartDisplayState {
     func ageSeconds(at date:Date)->Int? {capturedAt.map{max(0,Int(date.timeIntervalSince($0)))}}
 }
 
+struct OrdinaryHeartObservation:Equatable {
+    let bpm:Int;let date:Date;let historical:Bool
+    static func select(liveBPM:Int?,liveDate:Date?,latest:JSONValue,now:Date)->Self?{
+        var choices:[Self]=[]
+        if let bpm=liveBPM,let date=liveDate,OuraWire.displaySupported(bpm),date<=now.addingTimeInterval(5){choices.append(Self(bpm:bpm,date:date,historical:false))}
+        if ["oura-ordinary-history","oura-ble","oura-recorded-offline"].contains(latest["source"].string ?? ""),let bpm=latest["bpm"].number ?? latest["value"].number,
+           let stamp=latest["captured_at"].number,bpm.isFinite,stamp.isFinite,bpm.rounded()==bpm,
+           (20...250).contains(bpm),stamp>=1_262_304_000,stamp<=now.timeIntervalSince1970+5{
+            choices.append(Self(bpm:Int(bpm),date:Date(timeIntervalSince1970:stamp),historical:true))
+        }
+        return choices.max{$0.date<$1.date}
+    }
+}
+
 /// A display-only rolling mean. Missing or repeated timestamps never count.
 struct FiveReadingAverage {
     private var window:[Reading]=[]
