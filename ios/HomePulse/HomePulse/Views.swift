@@ -143,6 +143,7 @@ struct LiveCard:View{
     @EnvironmentObject var model:AppModel;@ObservedObject var ring:RingBridge
     var body:some View{Card(title:"Battito"){
         HStack(alignment:.firstTextBaseline){Text(model.displayedBPM.map(String.init) ?? "—").foregroundStyle(Color.primary).font(.system(size:82,weight:.semibold,design:.rounded)).monospacedDigit();Text("BPM").font(.title3).foregroundStyle(.secondary);Spacer();Image(systemName:"heart.fill").foregroundStyle(.red).font(.title)}
+        if let value=model.ordinaryHeartObservation,value.historical{Text(value.date,format:.dateTime.day().month().hour().minute()).font(.caption).foregroundStyle(.secondary)}
     }}
 }
 struct SelectedCardioCard:View{

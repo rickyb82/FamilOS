@@ -137,6 +137,8 @@ class SleepOutputTests(unittest.TestCase):
         for name, impl in {'ecore_get_version': lambda: worker.Version(3, 6, 2),
                            'ecore_init': initialize, 'ecore_deinit': deinit,
                            'ecore_set_spo2_handler': lambda cb: references.update(spo2=cb),
+                           'ecore_set_daytime_hr_handler': lambda cb: references.update(daytime=cb),
+                           'ecore_set_hr_hrv_output_handler': lambda ref, cb: references.update(heart=cb),
                            'ecore_set_feature': lambda *args: 0,
                            'ecore_get_feature': get_feature,
                            'post_process_ring_events': map_events,

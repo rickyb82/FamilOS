@@ -214,7 +214,8 @@ struct AppArchiveSnapshot:Sendable {
         if let permission{value["authorization_status"] = .number(Double(permission))}
         notificationDiagnostics.submit(.object(value))
     }
-    var displayedBPM:Int?{heartBPM}
+    var ordinaryHeartObservation:OrdinaryHeartObservation?{.select(liveBPM:heartBPM,liveDate:heartDisplay.capturedAt,latest:serverData["latest"]["heart_rate"],now:Date())}
+    var displayedBPM:Int?{ordinaryHeartObservation?.bpm}
     var hasFreshBPM:Bool{ring.ready && heartDisplay.isFresh(at:now)}
     var heartSampleAge:Int?{heartDisplay.ageSeconds(at:now)}
     private func receive(_ value:OuraLive,at date:Date){

@@ -731,6 +731,21 @@ class HomePulseStore:
             run_id=db.execute('SELECT id FROM native_runs WHERE owner_id=? AND result_sha256=?',(owner,result_digest)).fetchone()[0]
             spo2.capture(db,owner,run_id,result)
             db.execute('INSERT OR IGNORE INTO spo2_catalog_runs VALUES(?)',(run_id,))
+            if (result.get('version')==[3,6,2] and isinstance(result.get('mapping'),dict) and result['mapping'].get('complete') is True
+                and result.get('heart_rate_native_abi')=='ecore-3.6.2-general-hr-output-48-v1'
+                and result.get('heart_rate_capture_complete') is True and not result.get('heart_rate_callback_errors')):
+                heart_rows=result.get('heart_rate_outputs',[])
+                if isinstance(heart_rows,list) and len(heart_rows)<=65536:
+                    for row in heart_rows:
+                        if not isinstance(row,dict) or row.get('native_abi')!=result['heart_rate_native_abi']:continue
+                        value,stamp=row.get('heart_rate_bpm'),row.get('timestamp_utc_seconds')
+                        if type(value) is not int or value<=0 or type(stamp) is not int or not 1_262_304_000<=stamp<=time.time()+300:continue
+                        quality=row.get('quality_raw')
+                        if type(quality) is not int:continue
+                        self._point(db,owner,'heart_rate' if 20<=value<=250 else 'heart_rate_outside_display',stamp,value,
+                            'oura-ordinary-history','ordinary:'+str(stamp),quality,
+                            {'native_abi':result['heart_rate_native_abi'],'quality_category':{0:'Good',1:'Average',2:'Bad'}.get(quality),
+                             'interpolated':False,'provisional':False,'time_source':'native-utc-seconds','native':row})
             for row in result.get('spo2_outputs',[]):
                 value,quality,stamp=row.get('average_raw'),row.get('quality_raw'),row.get('timestamp_utc_ms_native')
                 # Original averages are retained, including those failing our display gate.

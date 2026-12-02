@@ -42,6 +42,17 @@ it('labels recorded model results and keeps their acquisition age', async () => 
   expect(screen.getByText('123')).toBeTruthy()
 })
 
+it('shows ordinary automatic history without presenting it as an instantaneous live sample', async () => {
+  const data=fixture()
+  data.latest.heart_rate={bpm:77,captured_at:Date.now()/1000-600,source:'oura-ordinary-history'}
+  vi.mocked(wellness.state).mockResolvedValue(data)
+  render(<Wellness />)
+  expect(await screen.findByText('CARDIO ORDINARIO')).toBeTruthy()
+  expect(screen.getByText('77')).toBeTruthy()
+  expect(screen.getByText('Orario di acquisizione nell’anello')).toBeTruthy()
+  expect(screen.queryByText('Il tuo battito, adesso')).toBeNull()
+})
+
 it('integrates the app for adults and blocks child rendering and requests', async () => {
   expect(desktopApps({ user: { role: 'adult' }, features: {wellness:true} } as Me).some(app => app.id === 'wellness')).toBe(true)
   expect(desktopApps({ user: { role: 'child' } } as Me).some(app => app.id === 'wellness')).toBe(false)

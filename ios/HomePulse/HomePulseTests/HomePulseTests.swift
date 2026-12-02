@@ -3,6 +3,25 @@ import SQLite3
 @testable import HomePulse
 
 final class HomePulseTests:XCTestCase {
+    func testOrdinaryHeartHistoryIsVisibleAndDoesNotReplaceNewerLive(){
+        let now=Date(timeIntervalSince1970:1700000600)
+        let stored:JSONValue = .object(["source":.string("oura-ordinary-history"),"bpm":.number(75),"captured_at":.number(1700000000)])
+        let ordinary=OrdinaryHeartObservation.select(liveBPM:nil,liveDate:nil,latest:stored,now:now)
+        XCTAssertEqual(ordinary?.bpm,75);XCTAssertEqual(ordinary?.date,Date(timeIntervalSince1970:1700000000));XCTAssertTrue(ordinary?.historical == true)
+        let live=OrdinaryHeartObservation.select(liveBPM:80,liveDate:now,latest:stored,now:now)
+        XCTAssertEqual(live?.bpm,80);XCTAssertFalse(live?.historical ?? true)
+        for source in ["oura-ble","oura-recorded-offline"]{
+            var saved=stored.object;saved["source"] = .string(source)
+            let restored=OrdinaryHeartObservation.select(liveBPM:nil,liveDate:nil,latest:.object(saved),now:now)
+            XCTAssertEqual(restored?.bpm,75);XCTAssertTrue(restored?.historical == true)
+        }
+        var untrusted=stored.object;untrusted["source"] = .string("unknown")
+        XCTAssertNil(OrdinaryHeartObservation.select(liveBPM:nil,liveDate:nil,latest:.object(untrusted),now:now))
+        var invalid=stored.object;invalid["bpm"] = .number(1e100)
+        XCTAssertNil(OrdinaryHeartObservation.select(liveBPM:nil,liveDate:nil,latest:.object(invalid),now:now))
+        invalid=stored.object;invalid["captured_at"] = .number(now.timeIntervalSince1970+1000)
+        XCTAssertNil(OrdinaryHeartObservation.select(liveBPM:nil,liveDate:nil,latest:.object(invalid),now:now))
+    }
     func testOrdinarySyncDoesNotPollBatteryOrHistoryLikeAWorkout(){
         XCTAssertEqual(RingSyncPolicy.interval(foreground:false,recording:false,charging:false),900)
         XCTAssertEqual(RingSyncPolicy.interval(foreground:true,recording:false,charging:false),60)
