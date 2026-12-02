@@ -143,6 +143,43 @@ def coalesce_periods(periods):
                   key=lambda value: value['started_at'], reverse=True)
 
 
+def select_sleep_periods(periods):
+    """Select existing episode projections for display, without deleting revisions.
+
+    The original Gen3 bedtime parser selects the longest interval in each
+    overlapping neighbourhood, then removes repeated selections. Apply that
+    shape here with complete native analyses preferred over firmware windows:
+    the latter contain no sleep totals/stages and must not hide an analysis.
+    This is deliberately separate from the strict publication cleanup above.
+    No calendar-day grouping, interval union or phase/summary transplant occurs.
+    """
+    periods = list(periods)
+
+    def rank(period):
+        detail = period_detail_rank(period)
+        native = period.get('source') == 'oura-ecore'
+        complete = (native and period.get('total_sleep_seconds') is not None
+                    and isinstance(period.get('stage_seconds'), dict)
+                    and all(period['stage_seconds'].get(stage) is not None
+                            for stage in ('awake', 'rem', 'light', 'deep')))
+        # Stable ties make arrival order irrelevant, while choosing one real
+        # row intact. Duration is compared only within the same analysis tier.
+        return (2 if complete else 1 if native and detail[0] else 0,
+                period['ended_at'] - period['started_at'], detail,
+                period['started_at'], period['ended_at'], str(period.get('id', '')))
+
+    selected = {}
+    for period in periods:
+        neighbours = (other for other in periods
+                      if other['started_at'] <= period['ended_at']
+                      and other['ended_at'] >= period['started_at'])
+        winner = max(neighbours, key=rank)
+        # A winner is always an existing input object. Different neighbourhoods
+        # can retain distinct winners in an overlap chain, as in the original.
+        selected[(winner.get('id'), winner['started_at'], winner['ended_at'])] = winner
+    return sorted(selected.values(), key=lambda value: value['started_at'], reverse=True)
+
+
 def verified_run(result):
     return (result.get('status') == 'ok' and result.get('process_true') is True
             and result.get('deinit_returned') is True

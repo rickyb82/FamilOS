@@ -28,6 +28,24 @@ def archive():
     return store()
 
 
+@register('alimentazione_diario','Legge il diario alimentare personale per date YYYY-MM-DD, oggi o nei giorni precedenti: pasti confermati, calorie/macronutrienti, obiettivi modificabili, consumo dell’anello e copertura. Scostamenti dal piano non sono diagnosi di carenze; diario aperto o consumo parziale non dimostrano un deficit reale. Nessun dato di altre persone.',{'type':'object','properties':{'date':{'type':'string'}},'additionalProperties':False})
+async def food_diary(args:dict,ctx:ToolContext):
+    error=await guard(ctx)
+    if error:return ToolResult(error,is_error=True)
+    from ..api.wellness import nutrition_store
+    try:return result(await asyncio.to_thread(nutrition_store().report,ctx.user.id,args.get('date')))
+    except StoreError as exc:return ToolResult(str(exc),is_error=True)
+
+
+@register('alimentazione_report','Legge i report alimentari giornalieri personali salvati sul server, ricalcolati anche dopo inserimenti tardivi. Confronta calorie ingerite, piano e consumo sportivo con relativa copertura. La formula del calo mensile è indicativa, non una previsione. Non diagnosticare carenze o consigliare compensazioni drastiche.',{'type':'object','properties':{'limit':{'type':'integer','minimum':1,'maximum':31}},'additionalProperties':False})
+async def food_reports(args:dict,ctx:ToolContext):
+    error=await guard(ctx)
+    if error:return ToolResult(error,is_error=True)
+    from ..api.wellness import nutrition_store
+    rows=await asyncio.to_thread(nutrition_store().reports,ctx.user.id,min(31,max(1,int(args.get('limit',7)))))
+    return result([{k:v for k,v in row.items() if k not in ('entries','energy')}|{'energy':{k:row['energy'].get(k) for k in ('total_kcal','active_kcal','coverage_fraction','complete_daily_expenditure')}} for row in rows])
+
+
 @register('allenamento_stato','Legge soltanto lo stato, la scheda e le ultime sessioni di allenamento dell’adulto che scrive, in chat personale. Non restituisce credenziali o dati di altre persone.',{'type':'object','properties':{},'additionalProperties':False})
 async def state(args:dict,ctx:ToolContext):
     error=await guard(ctx)

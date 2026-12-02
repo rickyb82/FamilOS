@@ -2,6 +2,8 @@ import SwiftUI
 import Charts
 import MapKit
 import UIKit
+import Speech
+import AVFoundation
 
 private struct DismissibleKeyboard:ViewModifier {
     func body(content:Content)->some View{
@@ -61,7 +63,7 @@ struct RootView:View {
             HomeView().tabItem{Label("Home",systemImage:"heart.fill")}
             WorkoutView().tabItem{Label("Allenamento",systemImage:"figure.strengthtraining.traditional")}
             SleepView().tabItem{Label("Sonno",systemImage:"bed.double.fill")}
-            DiaryView().tabItem{Label("Diario",systemImage:"chart.xyaxis.line")}
+            DiaryHubView().tabItem{Label("Diario",systemImage:"chart.xyaxis.line")}
             SettingsView().tabItem{Label("Impostazioni",systemImage:"slider.horizontal.3")}
         }.tint(.teal).preferredColorScheme(.dark)
         #if DEBUG
@@ -242,22 +244,15 @@ struct WorkoutView:View{
             NavigationLink("Modifica fasi e ripetizioni"){PlanEditor()}
             NavigationLink("Calendario allenamenti"){CalendarView()}
         }
-        Card(title:"Cardio durante l’attività"){
-            Text(model.ring.exerciseStatus).font(.subheadline).accessibilityIdentifier("ring-exercise-status")
+        Card(title:"Cardio allenamento"){
+            Text(model.monitoringStatus).font(.subheadline)
             if !model.allowedActivities.isEmpty{
-                Picker("Attività anello",selection:Binding(get:{model.settings.config.activity_id ?? -1},set:{v in model.settings.config.activity_id=v<0 ? nil:v;if let item=model.allowedActivities.first(where:{$0.0==v}){model.settings.config.activity_name=item.1}})){
-                    Text("Scegli attività").tag(-1);ForEach(model.allowedActivities,id:\.0){item in Text(item.1).tag(item.0)}
+                Picker("Attività anello",selection:Binding(get:{model.settings.config.activity_id ?? 65535},set:{v in model.settings.config.activity_id=v;if let item=model.allowedActivities.first(where:{$0.0==v}){model.settings.config.activity_name=item.1}})){
+                    ForEach(model.allowedActivities,id:\.0){item in Text(item.1).tag(item.0)}
                 }
             }
-            Text("La registrazione dedicata richiede età, FC a riposo e un’attività compatibile. Gli ultimi valori di questa funzione restano separati dal battito live.").font(.caption).foregroundStyle(.secondary)
-            Button("Avvia registrazione cardio nell’anello"){Task{await model.startRingSport()}}.disabled(!model.ring.ready || model.ring.busy)
-            Button("Leggi stato cardio attività"){Task{await model.ring.readExercise()}}.disabled(!model.ring.ready || model.ring.busy)
-            Button(model.continuousCardio ? "Riavvia acquisizione cardio":"Arresta registrazione cardio"){Task{await model.stopRingSport()}}.disabled(!model.ring.ready || model.ring.busy)
-        }
-        Card(title:"Cardio registrato offline"){
-            Text(model.ring.recordedHistorySummary).font(.subheadline)
-            Text("Elabora le tracce direttamente sull’iPhone, anche senza rete. Sincronizza i risultati con FamilOS appena raggiungibile. Il grafico viene aggiornato durante la registrazione e rielaborato alla fine.").font(.caption).foregroundStyle(.secondary)
-            Button("Avvia cardio registrato offline"){Task{await model.startRingSport(recordedOnly:true)}}.disabled(!model.ring.ready || model.ring.busy || model.ring.recordedWorkoutProbeActive)
+            Text("Inizia avvia anche la registrazione cardio nell’anello. Pausa e Termina la fermano; fuori allenamento l’anello torna alla raccolta automatica. Il rilevamento palestra può avviare una sessione da confermare.").font(.caption).foregroundStyle(.secondary)
+            Text(model.recorded.status).font(.caption).foregroundStyle(.secondary)
         }
     }.padding()}.navigationTitle("Allenamento").dismissibleKeyboard()}}}
 }
@@ -454,9 +449,9 @@ struct SettingsView:View{
             }
         }
         Section("Monitoraggio cardio"){
-            Toggle("Cardio attività anche fuori allenamento",isOn:Binding(get:{model.continuousCardio},set:{enabled in Task{await model.setContinuousCardio(enabled)}}))
-            Text(model.continuousStatus).font(.caption).foregroundStyle(.secondary)
-            Text("Inizia e Termina delimitano le sessioni nel diario. Il monitoraggio esteso continua separatamente e consuma più batteria; viene sospeso durante la carica.").font(.caption).foregroundStyle(.secondary)
+            Text("Raccolta ordinaria automatica nell’anello").font(.headline)
+            Text(model.monitoringStatus).font(.caption).foregroundStyle(.secondary)
+            Text("I dati quotidiani vengono registrati dall’anello e sincronizzati con FamilOS. Il cardio richiesto resta attivo soltanto durante un allenamento manuale o rilevato in palestra.").font(.caption).foregroundStyle(.secondary)
         }
         Section("Anello e Bluetooth"){RingSettingsControls(ring:model.ring)}
         Section("Batteria anello"){
@@ -547,4 +542,157 @@ struct ServerSessionDetail:View{
         }}
         if analysis == .null{Text("Grafici non ancora disponibili sul telefono").foregroundStyle(.secondary)}
     }.navigationTitle("Riepilogo").task{if let id=session["id"].string{analysis=await model.sessionAnalysis(id)}}}
+}
+
+struct DiaryHubView:View {
+    @EnvironmentObject var model:AppModel
+    @State private var section=0
+    var body:some View{VStack(spacing:0){
+        Picker("Diario",selection:$section){Text("Alimentazione").tag(0);Text("Parametri corpo").tag(1)}.pickerStyle(.segmented).padding()
+        if section==0{FoodDiaryView(client:model.food)}else{DiaryView()}
+    }}
+}
+struct FoodDiaryView:View {
+    @ObservedObject var client:FoodDiaryClient
+    @StateObject private var speech=FoodDictation()
+    @Environment(\.scenePhase) private var foodScene
+    @State private var deleting:JSONValue?
+    @State private var plan:JSONValue = .null
+    private let nutrients=[("kcal","Calorie","kcal"),("protein_g","Proteine","g"),("carbs_g","Carboidrati","g"),("fat_g","Grassi","g"),("fiber_g","Fibre","g")]
+    var body:some View{NavigationStack{ScrollView{VStack(spacing:18){
+        DatePicker("Giornata",selection:$client.date,in:...Date(),displayedComponents:.date).disabled(client.busy || client.draft != nil)
+        Text("Il tuo equilibrio, giorno per giorno").font(.title2.bold()).frame(maxWidth:.infinity,alignment:.leading)
+        if client.report != .null{summary}
+        if let draft=client.draft{editor(draft)}else{Button{client.begin()}label:{Label("Aggiungi pasto",systemImage:"plus.circle.fill").frame(maxWidth:.infinity).padding()}.buttonStyle(.borderedProminent).disabled(client.busy)}
+        if !client.pending.isEmpty{Card(title:"In attesa di invio"){Text("\(client.pending.count) pasti conservati sul telefono. Verranno rimossi dopo la conferma di FamilOS.");Button("Riprova sincronizzazione"){Task{await client.syncPending();await client.refresh()}}}}
+        if !client.status.isEmpty{Text(client.status).font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)}
+        if !speech.status.isEmpty{Text(speech.status).font(.footnote)}
+        if client.report != .null{entries;planEditor;methods;reportHistory}
+    }.padding()}.navigationTitle("Alimentazione").dismissibleKeyboard()
+        .task{await client.refresh()}.task(id:FoodCalendar.key(client.date)){await client.refresh()}
+        .refreshable{await client.refresh()}
+        .onDisappear{speech.stop()}
+        .onChange(of:foodScene){_,scene in if scene != .active{speech.stop()}}
+        .alert("Eliminare questo pasto?",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}})){
+            Button("Elimina",role:.destructive){if let value=deleting{Task{await client.delete(value)}};deleting=nil};Button("Annulla",role:.cancel){deleting=nil}
+        }message:{Text("Il report della giornata sarà ricalcolato sul server.")}
+    }}
+    private var summary:some View{VStack(spacing:14){
+        Card(title:"Calorie registrate"){
+            Text("\(label(client.report["totals"]["kcal"])) kcal").font(.system(size:42,weight:.bold,design:.rounded))
+            Text("Budget \(client.report["target_is_provisional"] == .bool(true) ? "iniziale, provvisorio":"del piano"): \(label(client.report["targets"]["kcal"])) kcal")
+            Text("Consumo acquisito: \(label(client.report["energy"]["total_kcal"])) kcal · attività \(label(client.report["energy"]["active_kcal"])) kcal").font(.footnote).foregroundStyle(.secondary)
+        }
+        ForEach(nutrients,id:\.0){key,name,unit in
+            Card(title:name){
+                let total=client.report["totals"][key].number ?? 0,target=client.report["targets"][key].number
+                HStack{Text("\(Int(total.rounded())) \(unit)").font(.title3.bold());Spacer();Text("Piano: \(target.map{String(Int($0.rounded()))} ?? "—") \(unit)").foregroundStyle(.secondary)}
+                if let target,target>0{ProgressView(value:min(total,target),total:target).tint(.teal)}
+                if let remaining=client.report["remaining"][key].number{Text(remaining>=0 ? "\(Int(remaining.rounded())) \(unit) al riferimento":"\(Int((-remaining).rounded())) \(unit) oltre il riferimento").font(.caption)}
+                if (client.report["unknown_items"][key].number ?? 0)>0{Text("Totale parziale: alcuni valori mancano").font(.caption).foregroundStyle(.orange)}
+            }
+        }
+    }}
+    private func editor(_ value:FoodEntry)->some View{Card(title:value.revision>0 ? "Modifica pasto":"Nuovo pasto"){
+        Text("Detta o scrivi alimenti e quantità, poi controlla la stima prima di salvarla.").font(.footnote).foregroundStyle(.secondary)
+        TextField("Cosa hai mangiato?",text:draftText(\.text),axis:.vertical).lineLimit(3...7).textFieldStyle(.roundedBorder)
+        HStack{
+            Button{if speech.listening{speech.stop()}else{let original=client.draft?.text ?? "";speech.start{words in client.draft?.text=original+(original.isEmpty ? "":" ")+words}}}label:{Label(speech.listening ? "Ferma":"Detta",systemImage:speech.listening ? "stop.fill":"mic.fill")}
+            Spacer();Button("Stima con AI"){speech.stop();Task{await client.estimate()}}.disabled(client.busy || (client.draft?.text.count ?? 0)<2)
+        }.buttonStyle(.bordered)
+        Picker("Pasto",selection:draftText(\.meal)){ForEach(["colazione","pranzo","cena","spuntino","altro"],id:\.self){Text($0.capitalized).tag($0)}}
+        TextField("Data · AAAA-MM-GG",text:draftText(\.date)).keyboardType(.numbersAndPunctuation)
+        if !value.assumptions.isEmpty{Text(value.assumptions).font(.footnote).foregroundStyle(.orange)}
+        ForEach(value.items.indices,id:\.self){index in
+            VStack(alignment:.leading,spacing:10){
+                HStack{Text("Alimento \(index+1)").font(.headline);Spacer();Button(role:.destructive){client.draft?.items.remove(at:index)}label:{Image(systemName:"trash")}}
+                TextField("Nome alimento",text:itemText(index,\.name)).textFieldStyle(.roundedBorder)
+                TextField("Quantità della porzione",text:itemText(index,\.quantity)).textFieldStyle(.roundedBorder)
+                FoodNutrientFields(item:Binding(get:{client.draft?.items[safe:index] ?? FoodItem()},set:{if client.draft?.items.indices.contains(index)==true{client.draft?.items[index]=$0}}))
+                Divider()
+            }
+        }
+        Text("I numeri si riferiscono alla porzione intera. Se cambi la quantità, aggiorna i valori o chiedi una nuova stima.").font(.caption).foregroundStyle(.secondary)
+        Button("Aggiungi alimento"){client.draft?.items.append(FoodItem())}.disabled(value.items.count>=40)
+        HStack{Button("Annulla",role:.cancel){speech.stop();client.draft=nil};Spacer();Button("Conferma e salva"){speech.stop();Task{await client.save()}}.buttonStyle(.borderedProminent).disabled(client.busy || value.items.isEmpty || value.items.contains{$0.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty})}
+    }.disabled(client.busy)}
+    private var entries:some View{Card(title:"Pasti del giorno"){
+        if client.report["entries"].array.isEmpty{Text("Nessun pasto registrato.").foregroundStyle(.secondary)}
+        ForEach(Array(client.report["entries"].array.enumerated()),id: \.offset){_,entry in
+            VStack(alignment:.leading,spacing:8){
+                Text(entry["meal"].string?.capitalized ?? "Pasto").font(.headline)
+                Text(entry["text"].string ?? "")
+                Text(entry["items"].array.map{($0["name"].string ?? "")+" "+($0["quantity"].string ?? "")}.joined(separator:", ")).font(.footnote).foregroundStyle(.secondary)
+                HStack{Button("Modifica"){client.edit(entry)};Spacer();Button("Elimina",role:.destructive){deleting=entry}}.disabled(client.busy || client.draft != nil)
+                Divider()
+            }
+        }
+        Toggle("Ho registrato tutti i pasti del giorno",isOn:Binding(get:{client.report["complete"] == .bool(true)},set:{value in Task{await client.complete(value)}})).disabled(client.busy)
+    }}
+    private var planEditor:some View{Card(title:"Obiettivi modificabili"){
+        DisclosureGroup("Piano · \(client.report["plan"]["monthly_loss_kg"].number ?? 1.5,specifier:"%.1f") kg/mese"){
+            VStack(alignment:.leading,spacing:12){
+                Text("Riferimenti iniziali del diario da calibrare nel tempo. Vuoto = calcolo iniziale dal profilo e dall’attività acquisita.").font(.footnote).foregroundStyle(.secondary)
+                planField("Calo desiderato · kg/mese",key:"monthly_loss_kg")
+                planField("Mantenimento totale · kcal/giorno",key:"maintenance_kcal")
+                ForEach(nutrients.filter{$0.0 != "kcal"},id:\.0){key,name,_ in planField(name+" · g/giorno",key:key)}
+                Button("Salva obiettivi"){Task{await client.savePlan(plan)}}.buttonStyle(.bordered).disabled(client.busy)
+            }.padding(.top)
+        }
+    }.onChange(of:client.report,initial:true){_,value in plan=value["plan"]}}
+    private func planField(_ title:String,key:String)->some View{HStack{Text(title);Spacer();TextField("Automatico",text:Binding(get:{plan[key].number.map{String($0)} ?? ""},set:{text in var p=plan.object;p[key]=Double(text.replacingOccurrences(of:",",with:".")).map(JSONValue.number) ?? .null;plan = .object(p)})).multilineTextAlignment(.trailing).keyboardType(.decimalPad).frame(width:110)}}
+    private var methods:some View{Card(title:"Come leggere le stime"){
+        DisclosureGroup("Metodo e copertura"){
+            ForEach(client.report["notes"].array.compactMap(\.string),id:\.self){Text($0).font(.footnote).padding(.top,8)}
+            Link("Riferimenti sul bilancio energetico · NIDDK",destination:URL(string:"https://www.niddk.nih.gov/health-information/weight-management/body-weight-planner")!).font(.footnote).padding(.top)
+        }
+    }}
+    private var reportHistory:some View{Card(title:"Report sul server"){
+        ForEach(client.reportDays,id:\.self){day in Button(day){let f=DateFormatter();f.dateFormat="yyyy-MM-dd";f.timeZone=TimeZone(identifier:"Europe/Rome");if let next=f.date(from:day){client.date=next}}.disabled(client.draft != nil)}
+        Text("I pasti confermati e i report restano su FamilOS. Le aggiunte nei giorni precedenti ricalcolano la giornata.").font(.footnote).foregroundStyle(.secondary)
+    }}
+    private func label(_ value:JSONValue)->String{value.number.map{String(Int($0.rounded()))} ?? "—"}
+    private func draftText(_ key:WritableKeyPath<FoodEntry,String>)->Binding<String>{Binding(get:{client.draft?[keyPath:key] ?? ""},set:{client.draft?[keyPath:key]=$0})}
+    private func itemText(_ index:Int,_ key:WritableKeyPath<FoodItem,String>)->Binding<String>{Binding(get:{client.draft?.items[safe:index]?[keyPath:key] ?? ""},set:{if client.draft?.items.indices.contains(index)==true{client.draft?.items[index][keyPath:key]=$0}})}
+}
+private struct FoodNutrientFields:View{
+    @Binding var item:FoodItem
+    var body:some View{VStack(spacing:8){
+        field("Calorie · kcal",\.kcal);field("Proteine · g",\.protein_g);field("Carboidrati · g",\.carbs_g);field("Grassi · g",\.fat_g);field("Fibre · g",\.fiber_g)
+    }}
+    private func field(_ label:String,_ key:WritableKeyPath<FoodItem,Double?>)->some View{HStack{Text(label).font(.subheadline);Spacer();TextField("—",text:Binding(get:{item[keyPath:key].map{String($0)} ?? ""},set:{item[keyPath:key]=Double($0.replacingOccurrences(of:",",with:"."))})).multilineTextAlignment(.trailing).keyboardType(.decimalPad).frame(width:100)}}
+}
+
+private extension Array {
+    subscript(safe index:Int)->Element?{indices.contains(index) ? self[index]:nil}
+}
+@MainActor final class FoodDictation:ObservableObject {
+    @Published private(set) var listening=false
+    @Published var status=""
+    private var engine:AVAudioEngine?;private var request:SFSpeechAudioBufferRecognitionRequest?;private var task:SFSpeechRecognitionTask?
+    private var recognizer:SFSpeechRecognizer?
+    private var generation=UUID();private var ownsAudioSession=false
+    func start(update:@escaping @MainActor(String)->Void){
+        stop();let token=UUID();generation=token
+        Task{
+            let speech=await withCheckedContinuation{continuation in SFSpeechRecognizer.requestAuthorization{continuation.resume(returning:$0)}}
+            let mic=await AVAudioApplication.requestRecordPermission()
+            guard generation==token else{return}
+            guard speech == .authorized,mic else{status="Consenti microfono e riconoscimento vocale nelle impostazioni iPhone.";return}
+            guard let recognizer=SFSpeechRecognizer(locale:Locale(identifier:"it-IT")),recognizer.isAvailable,recognizer.supportsOnDeviceRecognition else{status="Dettatura locale non disponibile: puoi usare il microfono della tastiera o scrivere.";return}
+            do{
+                let session=AVAudioSession.sharedInstance();try session.setCategory(.record,mode:.measurement);try session.setActive(true);ownsAudioSession=true
+                let engine=AVAudioEngine(),request=SFSpeechAudioBufferRecognitionRequest();request.requiresOnDeviceRecognition=true;request.shouldReportPartialResults=true
+                let node=engine.inputNode,format=node.outputFormat(forBus:0)
+                guard format.sampleRate>0 else{throw AppError.message("Microfono non disponibile")}
+                node.installTap(onBus:0,bufferSize:1024,format:format){buffer,_ in request.append(buffer)}
+                self.recognizer=recognizer;self.engine=engine;self.request=request
+                task=recognizer.recognitionTask(with:request){[weak self] result,error in
+                    Task{@MainActor in guard let self,self.generation==token else{return};if let result{update(result.bestTranscription.formattedString);if result.isFinal{self.stop()}};if error != nil{self.stop()}}
+                }
+                engine.prepare();try engine.start();listening=true;status="Dettatura locale: l’audio non viene inviato a FamilOS."
+            }catch{stop();status=error.localizedDescription}
+        }
+    }
+    func stop(){generation=UUID();engine?.stop();engine?.inputNode.removeTap(onBus:0);request?.endAudio();task?.cancel();engine=nil;request=nil;task=nil;recognizer=nil;listening=false;if ownsAudioSession{try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation);ownsAudioSession=false}}
 }

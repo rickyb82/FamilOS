@@ -13,6 +13,9 @@ import UIKit
     @Published var recordedWorkoutProbeActive=false
     @Published var recordedHistorySummary="Prova dai dati registrati non avviata"
     private var recordedCapture:RecordedWorkoutCapture?;private var recordedDrainUntil=Date.distantPast
+    private var desiredOperatingMode:RingOperatingMode = .daily
+    private var operatingModeDirty=true;private var nextOperatingModeAt=Date.distantPast
+    private(set) var sportStartedAt:Date?
     private var liveSubscriptionActive=false;private var lastHistoryBytesLeft:UInt32?;private var lastHistoryRecordCount:Int?
     private var sleepAnalysisSchedule=RingSleepAnalysisSchedule();private var sleepAnalysisAttemptAt:Date?
     private var sleepAnalysisResult:UInt8?;private var sleepAnalysisError:String?;private var sleepAnalysisProgressAt:Date?
@@ -58,7 +61,7 @@ import UIKit
     private var logicalRing:String?;private var packetSession=UUID();private let packetJournal:PacketJournal
     private var continuation:CheckedContinuation<Data,Error>?
     private var responseMatch:((Data)->Bool)?;private var timeoutTask:Task<Void,Never>?
-    private struct SportControl:Codable,Sendable{var restoreMode:UInt8;var pendingStop:Bool;var restoreLiveMode:UInt8?=nil;var restoreLiveSubscription:Bool?=nil}
+    private struct SportControl:Codable,Sendable{var restoreMode:UInt8;var pendingStop:Bool;var restoreLiveMode:UInt8?=nil;var restoreLiveSubscription:Bool?=nil;var startedAt:Date?=nil}
     private var sportKey:String{"sport.control.\(logicalRing ?? "unbound")"}
     private var nextHistoryAt=Date.distantPast;private var nextExerciseAt=Date.distantPast;private var nextBatteryAt=Date.distantPast;private var nextSpO2At=Date.distantPast
     private var pageRecords:[Data]?;private let store:EventStore
@@ -78,7 +81,13 @@ import UIKit
         guard hasOwnerKey else{status="Credenziale anello non ancora configurata";return}
         if !desired{desired=true;UserDefaults.standard.set(true,forKey:"ringWantsConnection")}
         peripheral=device;device.delegate=self
-        guard device.state != .connecting else{status="Connessione…";return}
+        guard device.state != .connecting else{
+            // iOS can restore an outstanding connect after an app update.
+            // It has no process-owned timeout yet; reusing it without a
+            // watchdog left the UI in Connecting indefinitely.
+            status="Connessione…";if connectionTimeout==nil{watchConnection(device,delay:delay)}
+            writeBatteryDiagnostic();return
+        }
         if device.state == .disconnecting{desired=true;peripheral=device;scheduleReconnect(after:5);return}
         cancelReconnect()
         connectionTimeout?.cancel();connectionFailure=nil
@@ -91,10 +100,53 @@ import UIKit
         if device.state == .connected{centralManager(central,didConnect:device);return}
         central.connect(device,options:options)
         writeBatteryDiagnostic()
-        connectionTimeout=Task{try? await Task.sleep(nanoseconds:UInt64((delay+30)*1_000_000_000));guard !Task.isCancelled,peripheral===device,!connected else{return};connectionFailure="Collegamento non completato. Avvicina l’anello e riprova.";lastConnectionError=connectionFailure;status=connectionFailure!;central.cancelPeripheralConnection(device)}
+        watchConnection(device,delay:delay)
+    }
+    private func watchConnection(_ device:CBPeripheral,delay:TimeInterval){
+        connectionTimeout=Task{try? await Task.sleep(nanoseconds:UInt64((delay+30)*1_000_000_000));guard !Task.isCancelled,peripheral===device,!connected else{return};connectionTimeout=nil;connectionFailure="Collegamento non completato. Riprovo automaticamente.";lastConnectionError=connectionFailure;status=connectionFailure!;central.cancelPeripheralConnection(device);scheduleReconnect(after:5);writeBatteryDiagnostic()}
+    }
+    func setOperatingMode(_ mode:RingOperatingMode){
+        guard desiredOperatingMode != mode else{return}
+        desiredOperatingMode=mode;operatingModeDirty=true;nextOperatingModeAt = .distantPast
+    }
+    private func applyOperatingMode()async throws{
+        guard !spo2ProbeActive else{return}
+        let requested=desiredOperatingMode
+        let forceKey="cardio.restoreDailyOnce"
+        let force=try await store.perform{$0.load(Bool.self,key:forceKey) == true}
+        if capabilities[3] != nil{
+            let key=sportKey
+            let saved=try await store.perform{$0.load(SportControl.self,key:key)}
+            if force || requested != .workout || saved?.pendingStop == true{
+                let actual=try OuraWire.featureStatus(await exchange(Data([0x2f,2,0x20,3]),tag:0x2f,extended:0x21),feature:3)
+                if actual.mode==2 || saved != nil{
+                    var control=saved ?? SportControl(restoreMode:1,pendingStop:true,restoreLiveMode:1,restoreLiveSubscription:false)
+                    control.pendingStop=true;let pending=control
+                    try await store.perform{try $0.save(pending,key:key)}
+                    try await restoreSport(control)
+                }
+            }
+            // Original automatic workout tracking is firmware-owned and distinct
+            // from permanent REQUESTED recording. Keep its prerequisites in AUTO.
+            if requested != .workout,(capabilities[3] ?? 0)>=2,capabilities[11] != nil{
+                try await setFeatureMode(11,mode:1,operation:"Ripristino movimento automatico")
+                try await setFeatureMode(3,mode:1,operation:"Ripristino attività automatica")
+            }
+        }
+        if capabilities[2] != nil{
+            let live=requested == .gymObservation
+            try await setFeatureMode(2,mode:live ? 3:1,operation:"Modalità cardio ordinaria")
+            try await setLiveSubscription(live)
+        }
+        if force{try await store.perform{try $0.save(false,key:forceKey)}}
+        operatingModeDirty=desiredOperatingMode != requested
+        nextOperatingModeAt=operatingModeDirty ? .distantPast:Date().addingTimeInterval(30)
     }
     func setForeground(_ active:Bool){
+        let opened=active && !foreground
         foreground=active
+        if opened{nextHistoryAt = .distantPast;nextBatteryAt = .distantPast;if ready{maintenance()}}
+        if opened,desired,!connected,let peripheral,central.state == .poweredOn{connect(peripheral)}
         if active,waitingForChargeCheck,let peripheral{
             chargeWakeDelay=0
             if peripheral.state == .connecting{central.cancelPeripheralConnection(peripheral)}
@@ -135,7 +187,7 @@ import UIKit
     private func lost(){
         historyPollTask?.cancel();historyPollTask=nil
         let scheduledDelay=chargeWakeDelay;chargeWakeDelay=nil;packetSession=UUID()
-        connectionTimeout?.cancel();connected=false;ready=false;writeCharacteristic=nil;notifyCharacteristic=nil;busy=false;authenticating=false
+        connectionTimeout?.cancel();connectionTimeout=nil;connected=false;ready=false;writeCharacteristic=nil;notifyCharacteristic=nil;busy=false;authenticating=false
         failWaiter(AppError.message("Collegamento anello interrotto"));status=connectionFailure ?? "Anello scollegato"
         if desired,central.state == .poweredOn,let peripheral{
             if let scheduledDelay,connectionFailure==nil{
@@ -156,7 +208,7 @@ import UIKit
             try? await Task.sleep(nanoseconds:UInt64(delay*1_000_000_000))
             guard !Task.isCancelled,let self,self.reconnectGeneration==generation else{return}
             self.reconnectTask=nil;self.reconnectAt=nil
-            guard self.desired,self.central.state == .poweredOn,let peripheral=self.peripheral else{return}
+            guard self.desired,!self.connected,self.central.state == .poweredOn,let peripheral=self.peripheral else{return}
             self.connect(peripheral)
         }
         writeBatteryDiagnostic()
@@ -277,6 +329,7 @@ import UIKit
             exerciseStep="handshake_restore"
             let control=try await store.perform({$0.load(SportControl.self,key:sportKey)})
             manualControlPending=control != nil
+            sportStartedAt=control?.startedAt
             recordedWorkoutProbeActive=control?.restoreLiveMode != nil && control?.pendingStop == false
             if recordedWorkoutProbeActive,recordedCapture==nil{
                 recordedCapture=RecordedWorkoutCapture();recordedCapture?.phase="recording";recordedCapture?.countComplete=false
@@ -297,15 +350,9 @@ import UIKit
             let probeKey=spo2ProbeKey
             spo2Probe=try await store.perform{$0.load(SpO2ProbeControl.self,key:probeKey)};spo2ProbeActive=spo2Probe != nil
             do{if spo2Probe != nil{try await maintainSpO2Probe()}else{try await configureAutomaticSpO2()}}catch{spo2Status="SpO₂: ripristino o configurazione rinviati";nextSpO2At=Date().addingTimeInterval(15)}
-            if caps[2] != nil{
-                do{
-                    exerciseStep="handshake_live_mode"
-                    try await setFeatureMode(2,mode:recordedWorkoutProbeActive || spo2ProbeActive ? 1:3,operation:"Configurazione sorgente cardio")
-                    exerciseStep="handshake_live_subscription"
-                    try await setLiveSubscription(!recordedWorkoutProbeActive && !spo2ProbeActive)
-                }catch{setupIssues.append(error.localizedDescription)}
-            }else{setupIssues.append("Battito live non pubblicizzato dal firmware")}
-            exerciseStep="connected";status="Collegato · attendi un IBI valido"
+            exerciseStep="handshake_daily_mode"
+            do{try await applyOperatingMode()}catch{setupIssues.append(error.localizedDescription);operatingModeDirty=true;nextOperatingModeAt=Date().addingTimeInterval(10)}
+            exerciseStep="connected";status="Collegato · raccolta automatica nell’anello"
             nextBatteryAt=Date().addingTimeInterval(60)
             do{try await batteryRead();nextBatteryAt=Date().addingTimeInterval(15)}catch{status="Lettura batteria rinviata"}
             let more=try await historyPages(maxPages:32);scheduleHistory(more:more,regular:60)
@@ -460,17 +507,21 @@ import UIKit
     func maintenance(){
         let now=Date()
         if scheduleChargingCheck(){return}
+        let modeDue=operatingModeDirty && now>=nextOperatingModeAt
         let historyDue=now>=nextHistoryAt,exerciseDue=now>=nextExerciseAt && capabilities[3] != nil,batteryDue=now>=nextBatteryAt,spo2Due=now>=nextSpO2At
-        guard ready,!busy,historyDue || exerciseDue || batteryDue || spo2Due else{return}
-        if spo2Due{nextSpO2At=now.addingTimeInterval(60)}
+        guard ready,!busy,modeDue || historyDue || exerciseDue || batteryDue || spo2Due else{return}
+        if spo2Due{nextSpO2At=now.addingTimeInterval(spo2ProbeActive ? 60:3600)}
         nextExerciseAt=ExercisePolling.nextDeadline(previous:nextExerciseAt,now:now,due:exerciseDue,manualControlPending:manualControlPending)
-        let historyInterval:TimeInterval=(manualControlPending || spo2ProbeActive || now<recordedDrainUntil) ? 5:60
+        let intensive=manualControlPending || spo2ProbeActive || now<recordedDrainUntil
+        let historyInterval=RingSyncPolicy.interval(foreground:foreground,recording:intensive,charging:RingChargeState(progress:batteryChargingProgressRaw ?? -1)?.isCharging == true)
+        if exerciseDue && !intensive{nextExerciseAt=now.addingTimeInterval(900)}
         if historyDue{nextHistoryAt=now.addingTimeInterval(historyInterval)}
         if batteryDue{nextBatteryAt=now.addingTimeInterval(60)}
         busy=true
         Task{defer{finishOperation()}
+            if modeDue{do{try await applyOperatingMode()}catch{operatingModeDirty=true;nextOperatingModeAt=Date().addingTimeInterval(10);status="Ripristino modalità ordinaria da completare"}}
             if spo2Due{do{try await configureAutomaticSpO2()}catch{spo2Status="SpO₂: configurazione rinviata"}}
-            if batteryDue{do{try await batteryRead();nextBatteryAt=Date().addingTimeInterval(15)}catch{status="Lettura batteria rinviata"}}
+            if batteryDue{do{try await batteryRead();nextBatteryAt=Date().addingTimeInterval(RingSyncPolicy.batteryInterval(charging:RingChargeState(progress:batteryChargingProgressRaw ?? -1)?.isCharging == true))}catch{status="Lettura batteria rinviata"}}
             if exerciseDue{do{try await exerciseRead()}catch{status="Lettura cardio attività rinviata"}}
             if historyDue{do{let more=try await historyPages(maxPages:manualControlPending ? 2:32);scheduleHistory(more:more,regular:historyInterval)}catch{status=error.localizedDescription}}
         }
@@ -489,6 +540,9 @@ import UIKit
         guard let diagnosticWriter else{return}
         // Snapshot only; encoding and protected atomic file I/O run off-main.
         var value:[String:JSONValue]=["at":.number(Date().timeIntervalSince1970),"status":.string(batteryStatus),"ring_status":.string(status),"connected":.bool(connected),"ready":.bool(ready),"busy":.bool(busy),"foreground":.bool(foreground),"waiting_for_charge_check":.bool(waitingForChargeCheck),"bluetooth_state":.number(Double(central?.state.rawValue ?? -1)),"peripheral_state":.number(Double(peripheral?.state.rawValue ?? -1))]
+        value["operating_mode"] = .string(desiredOperatingMode.rawValue)
+        value["operating_mode_pending"] = .bool(operatingModeDirty)
+        value["requested_workout_active"] = .bool(recordedWorkoutProbeActive)
         if let batteryAt{value["battery_read_at"] = .number(batteryAt.timeIntervalSince1970)}
         if let at=sleepAnalysisAttemptAt{value["sleep_analysis_check_at"] = .number(at.timeIntervalSince1970)}
         if let result=sleepAnalysisResult{value["sleep_analysis_check_result_raw"] = .number(Double(result))}
@@ -582,13 +636,15 @@ import UIKit
             exerciseStep=callerStep+"_auto"
             try await setFeatureMode(3,mode:1,operation:"Ripristino cardio automatico")
         }
-        if let mode=control.restoreLiveMode{
-            exerciseStep=callerStep+"_live_restore";try await setFeatureMode(2,mode:mode,operation:"Ripristino sorgente cardio")
-            try await setLiveSubscription(control.restoreLiveSubscription ?? false)
+        if capabilities[2] != nil{
+            let live=desiredOperatingMode == .gymObservation
+            exerciseStep=callerStep+"_live_restore"
+            try await setFeatureMode(2,mode:live ? 3:1,operation:"Ripristino cardio ordinario")
+            try await setLiveSubscription(live)
         }
         let key=sportKey
         try await store.perform{try $0.save(Optional<SportControl>.none,key:key)}
-        manualControlPending=false
+        manualControlPending=false;sportStartedAt=nil;operatingModeDirty=true;nextOperatingModeAt = .distantPast
         if recordedWorkoutProbeActive{
             recordedWorkoutProbeActive=false;recordedCapture?.phase="after_stop";recordedCapture?.stoppedAt=Date();recordedDrainUntil=Date().addingTimeInterval(60);nextHistoryAt=Date.distantPast
         }
@@ -601,6 +657,7 @@ import UIKit
         return [0,1].contains(mode.mode) && mode.state==0
     }
     func startSport(activity:UInt16,age:Int,resting:Int,recordedOnly:Bool=false)async throws{
+        guard desiredOperatingMode == .workout else{throw CancellationError()}
         guard !spo2ProbeActive else{throw AppError.message("Concludi la prova SpO₂ prima di avviare il cardio registrato")}
         guard ready,!busy,capabilities[3] != nil else{throw AppError.message("Anello non pronto per la registrazione cardio")};busy=true;defer{finishOperation()}
         let parameters=try OuraWire.sportParameters(activity:activity,age:age,resting:resting,capabilityVersion:capabilities[3] ?? 0)
@@ -624,8 +681,9 @@ import UIKit
             guard recordedCapture?.baselineComplete == true else{nextHistoryAt=Date.distantPast;throw OuraStartDeferred.history}
             try await onRecordedPrepare?(Int(activity))
         }
+        guard desiredOperatingMode == .workout else{if recordedOnly{try await onRecordedStartResolved?(false)};throw CancellationError()}
         let key=sportKey
-        let control=SportControl(restoreMode:current[4],pendingStop:true,restoreLiveMode:liveMode,restoreLiveSubscription:recordedOnly ? liveSubscriptionActive:nil)
+        let control=SportControl(restoreMode:current[4],pendingStop:true,restoreLiveMode:liveMode,restoreLiveSubscription:recordedOnly ? liveSubscriptionActive:nil,startedAt:Date())
         do{try await store.perform{try $0.save(control,key:key)}}
         catch{if recordedOnly{try? await onRecordedStartResolved?(false)};throw error}
         manualControlPending=true
@@ -639,7 +697,9 @@ import UIKit
             exerciseStep="parameters";exerciseStatus="Configurazione cardio attività…";writeBatteryDiagnostic()
             try OuraWire.ack(await exchange(parameters,tag:0x2f,extended:0x2a),extended:0x2a,feature:3,operation:"Parametri cardio attività")
             exerciseStep="requested";exerciseStatus="Avvio cardio attività…";writeBatteryDiagnostic()
+            guard desiredOperatingMode == .workout else{throw CancellationError()}
             try await setFeatureMode(3,mode:2,operation:"Avvio cardio attività")
+            sportStartedAt=control.startedAt
             var active=control;active.pendingStop=false;let activeControl=active
             try await store.perform{try $0.save(activeControl,key:key)}
             if recordedOnly{try await onRecordedStartResolved?(true);recordedCapture?.phase="recording";recordedCapture?.requestedAt=Date();recordedHistorySummary="Raccolta progressiva dei dati dell’allenamento…"}

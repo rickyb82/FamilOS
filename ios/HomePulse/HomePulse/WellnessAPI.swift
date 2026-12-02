@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import UIKit
+import Combine
 
 final class WellnessAPI:NSObject,URLSessionDataDelegate,URLSessionTaskDelegate,@unchecked Sendable {
     let store:EventStore
@@ -58,12 +59,15 @@ final class WellnessAPI:NSObject,URLSessionDataDelegate,URLSessionTaskDelegate,@
     func request(path:String,method:String="GET",body:JSONValue?=nil,credentials:Credentials?=SecureStore.credentials(),base:URL?=nil,query:[URLQueryItem]?=nil) async throws->JSONValue {
         guard let endpoint=try (base ?? credentials?.server).map(Self.base) else{throw AppError.message("Associa prima FamilOS")}
         var components=URLComponents(url:endpoint.appendingPathComponent(path),resolvingAgainstBaseURL:false)!;components.queryItems=query
-        var r=URLRequest(url:components.url!);r.httpMethod=method;r.timeoutInterval=25
+        var r=URLRequest(url:components.url!);r.httpMethod=method;r.timeoutInterval=path=="nutrition/estimate" ? 75:25
         r.setValue("application/json",forHTTPHeaderField:"Content-Type")
         if let token=credentials?.access_token {r.setValue("Bearer \(token)",forHTTPHeaderField:"Authorization")}
         if let body {r.httpBody=try JSONEncoder().encode(body)}
         let (data,response)=try await URLSession.shared.data(for:r)
-        guard let http=response as? HTTPURLResponse,(200...299).contains(http.statusCode) else {throw AppError.message("Server non disponibile o associazione scaduta; dati offline conservati")}
+        guard let http=response as? HTTPURLResponse,(200...299).contains(http.statusCode) else {
+            if path.hasPrefix("nutrition/"),data.count<10000,let value=try? JSONDecoder().decode(JSONValue.self,from:data),let detail=value["detail"].string{throw AppError.message(detail)}
+            throw AppError.message("Server non disponibile o associazione scaduta; dati offline conservati")
+        }
         guard data.count<10_000_000 else{throw AppError.message("Risposta server oltre il limite")}
         return try JSONDecoder().decode(JSONValue.self,from:data)
     }
@@ -224,5 +228,98 @@ final class WellnessAPI:NSObject,URLSessionDataDelegate,URLSessionTaskDelegate,@
     func finish(){
         guard identifier != .invalid else{return}
         let task=identifier;identifier = .invalid;UIApplication.shared.endBackgroundTask(task)
+    }
+}
+
+/// The phone retains only an unconfirmed draft and mutations awaiting server
+/// acknowledgement. Reports and confirmed meal history stay on FamilOS.
+@MainActor final class FoodDiaryClient:ObservableObject {
+    @Published var date=Date()
+    @Published var report:JSONValue = .null
+    @Published var reportDays:[String]=[]
+    @Published var draft:FoodEntry?{didSet{persistDraft()}}
+    @Published private(set) var pending:[FoodEntry]=[]
+    @Published var status="";@Published private(set) var busy=false
+    private let api:WellnessAPI;private let store:EventStore
+    private var scope:String?;private var account:Credentials?;private var flushing=false
+    init(api:WellnessAPI,store:EventStore){self.api=api;self.store=store}
+    private func prepare()async throws{
+        guard let c=SecureStore.credentials() else{throw AppError.message("Associa prima FamilOS")}
+        let key="food.\(c.server.host ?? "server").\(c.device_id)"
+        guard scope != key else{return}
+        scope=key;account=c;report = .null;reportDays=[]
+        let loaded=try await store.perform{($0.load(FoodEntry.self,key:key+".draft"),$0.load([FoodEntry].self,key:key+".outbox") ?? [])}
+        draft=loaded.0;pending=loaded.1
+    }
+    private func persistDraft(){
+        guard let scope else{return};let value=draft
+        store.enqueue{try $0.save(value,key:scope+".draft")}
+    }
+    private func savePending()async throws{
+        guard let scope else{return};let values=pending
+        try await store.perform{try $0.save(values,key:scope+".outbox")}
+    }
+    func syncPending()async{
+        guard !flushing else{return};flushing=true;defer{flushing=false}
+        do{try await prepare();try await flush()}catch{if !pending.isEmpty{status="Pasti in attesa di sincronizzazione: \(error.localizedDescription)"}}
+    }
+    private func flush()async throws{
+        while let entry=pending.first {
+            guard SecureStore.credentials()?.device_id==account?.device_id else{throw AppError.message("Associazione cambiata: ricarica il diario")}
+            _=try await api.request(path:"nutrition/entries/"+entry.id,method:"PUT",body:try .encoded(entry),credentials:account)
+            // An identical retry is idempotent on the server, including after a
+            // process interruption between HTTP success and the durable ACK.
+            pending.removeFirst();try await savePending()
+        }
+    }
+    func refresh()async{
+        guard !busy else{return};busy=true;defer{busy=false}
+        do{
+            try await prepare();if !flushing{flushing=true;defer{flushing=false};try await flush()}
+            let day=FoodCalendar.key(date)
+            let value=try await api.request(path:"nutrition/day",query:[URLQueryItem(name:"date",value:day)])
+            guard day==FoodCalendar.key(date) else{return};report=value
+            let days=try await api.request(path:"nutrition/reports",query:[URLQueryItem(name:"limit",value:"31")])
+            reportDays=days.array.compactMap{$0["date"].string};status="Diario aggiornato da FamilOS"
+        }catch{status=error.localizedDescription}
+    }
+    func begin(){draft=FoodEntry(date:FoodCalendar.key(date),items:[FoodItem()],estimated:false)}
+    func edit(_ value:JSONValue){draft=try? JSONDecoder().decode(FoodEntry.self,from:JSONEncoder().encode(value))}
+    func estimate()async{
+        guard !busy,let entry=draft else{return};busy=true;defer{busy=false}
+        do{
+            let value=try await api.request(path:"nutrition/estimate",method:"POST",body:.object(["text":.string(entry.text)]))
+            let items=try JSONDecoder().decode([FoodItem].self,from:JSONEncoder().encode(value["items"]))
+            var updated=entry;updated.items=items;updated.assumptions=value["assumptions"].string ?? "";updated.estimated=true;draft=updated
+            status=value["questions"].array.compactMap(\.string).joined(separator:" ")
+            if status.isEmpty{status="Stima pronta: controlla quantità e valori, poi conferma."}
+        }catch{status=error.localizedDescription}
+    }
+    func save()async{
+        guard !busy,let entry=draft,!entry.items.isEmpty,entry.items.allSatisfy({!$0.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}) else{return}
+        busy=true
+        do{
+            try await prepare()
+            if let i=pending.firstIndex(where:{$0.id==entry.id}){pending[i]=entry}else{pending.append(entry)}
+            try await savePending();draft=nil
+            if !flushing{flushing=true;defer{flushing=false};try await flush()}
+            status="Pasto salvato su FamilOS";busy=false;await refresh()
+        }catch{status="Pasto conservato sul telefono in attesa di invio. \(error.localizedDescription)";busy=false}
+    }
+    func delete(_ value:JSONValue)async{
+        guard !busy,let id=value["id"].string,let revision=value["revision"].number else{return}
+        busy=true
+        do{_ = try await api.request(path:"nutrition/entries/"+id,method:"DELETE",query:[URLQueryItem(name:"revision",value:String(Int(revision)))]);busy=false;await refresh()}
+        catch{busy=false;status=error.localizedDescription}
+    }
+    func complete(_ complete:Bool)async{
+        guard !busy else{return};busy=true
+        do{report=try await api.request(path:"nutrition/day/\(FoodCalendar.key(date))/complete",method:"PUT",body:.object(["complete":.bool(complete)]));busy=false}
+        catch{busy=false;status=error.localizedDescription}
+    }
+    func savePlan(_ plan:JSONValue)async{
+        guard !busy else{return};busy=true
+        do{_ = try await api.request(path:"nutrition/plan",method:"PUT",body:plan);busy=false;await refresh()}
+        catch{busy=false;status=error.localizedDescription}
     }
 }

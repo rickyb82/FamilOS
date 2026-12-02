@@ -11,10 +11,11 @@ struct AppArchiveSnapshot:Sendable {
     var batteryAlert:BatteryAlertState;var fullAlert:BatteryFullAlertState
     var pending:Int;var journalCount:Int;var continuousCardio:Bool;var detection:DetectionState;var coordinates:[String:[Double]]
     static func load(_ store:EventStore)->Self{
+        try? store.migrateWorkoutOnlyCardio()
         let settings=store.load(LocalSettings.self,key:"settings") ?? LocalSettings()
         let active=store.load(WorkoutSession.self,key:"activeWorkout").flatMap{store.diaryAllows($0) ? $0:nil}
         let coordinate=store.load([Double].self,key:"gymCoordinate.\(settings.auto_detection.gym.id)")
-        return Self(settings:settings,current:active.flatMap{["running","paused"].contains($0.state) ? $0:nil},sessions:store.sessions(),readings:[],metrics:store.metrics(),bootstrap:.null,analysis:.null,sleep:.null,owner:store.load(String.self,key:"ownerName"),logicalRing:store.load(String.self,key:"logicalRing"),battery:store.load(RingBatterySnapshot.self,key:"ringBattery.latest"),batteryAlert:store.load(BatteryAlertState.self,key:"ringBattery.alert") ?? BatteryAlertState(),fullAlert:store.load(BatteryFullAlertState.self,key:"ringBattery.fullAlert") ?? BatteryFullAlertState(),pending:store.pendingCount,journalCount:store.journalCount,continuousCardio:store.load(Bool.self,key:"cardio.continuous.enabled") ?? true,detection:store.load(DetectionState.self,key:"gymDetection") ?? DetectionState(),coordinates:coordinate.map{[settings.auto_detection.gym.id:$0]} ?? [:])
+        return Self(settings:settings,current:active.flatMap{["running","paused"].contains($0.state) ? $0:nil},sessions:store.sessions(),readings:[],metrics:store.metrics(),bootstrap:.null,analysis:.null,sleep:.null,owner:store.load(String.self,key:"ownerName"),logicalRing:store.load(String.self,key:"logicalRing"),battery:store.load(RingBatterySnapshot.self,key:"ringBattery.latest"),batteryAlert:store.load(BatteryAlertState.self,key:"ringBattery.alert") ?? BatteryAlertState(),fullAlert:store.load(BatteryFullAlertState.self,key:"ringBattery.fullAlert") ?? BatteryFullAlertState(),pending:store.pendingCount,journalCount:store.journalCount,continuousCardio:false,detection:store.load(DetectionState.self,key:"gymDetection") ?? DetectionState(),coordinates:coordinate.map{[settings.auto_detection.gym.id:$0]} ?? [:])
     }
 }
 
@@ -28,8 +29,7 @@ struct AppArchiveSnapshot:Sendable {
     var now:Date{Date()};var heartDisplay=HeartDisplayState()
     @Published private var heartBPM:Int?
     private var normalAverage=FiveReadingAverage()
-    @Published private(set) var continuousCardio=false
-    @Published private(set) var continuousStatus="Cardio esteso disattivato"
+    @Published private(set) var monitoringStatus="Raccolta automatica nell’anello"
     private var pendingSportStart:Bool?;private var pendingSportUntil=Date.distantPast
     private var controllingContinuous=false;private var nextContinuousAttempt=Date.distantPast
     private var readingBuffer:[Reading]=[];private var lastChartUpdate=Date.distantPast
@@ -60,6 +60,7 @@ struct AppArchiveSnapshot:Sendable {
     private var batteryFullAlert=BatteryFullAlertState();private var batteryFullNotificationPending=false
     let store:EventStore;let api:WellnessAPI;let ring:RingBridge;let gym:GymDetection
     let recorded:RecordedCardioController
+    lazy var food=FoodDiaryClient(api:api,store:store)
     private var ticking:Task<Void,Never>?;private var refreshing=false
     private var foreground=false;private var sleepRefreshSchedule=SleepRefreshSchedule()
     private var nextStorageMaintenance=Date.distantPast
@@ -73,11 +74,11 @@ struct AppArchiveSnapshot:Sendable {
         diaryDiagnostics=DiagnosticWriter(url:folder.appendingPathComponent("diary-status.json"))
         sleepDiagnostics=DiagnosticWriter(url:folder.appendingPathComponent("sleep-status.json"))
         self.store=store;notificationDiagnostics=DiagnosticWriter(url:folder.appendingPathComponent("notification-status.json"))
-        settings=snapshot.settings;persistedSettings=snapshot.settings;continuousCardio=snapshot.continuousCardio
+        settings=snapshot.settings;persistedSettings=snapshot.settings
         api=WellnessAPI(store:store,folder:folder.appendingPathComponent("uploads"))
         ring=RingBridge(store:store,diagnosticsURL:folder.appendingPathComponent("battery-status.json"));gym=GymDetection(store:store,state:snapshot.detection,coordinates:snapshot.coordinates)
         recorded=RecordedCardioController(store:store,diagnosticsURL:folder.appendingPathComponent("recorded-model-status.json"))
-        recorded.continuousMode=snapshot.continuousCardio
+        recorded.continuousMode=false
         enrolled=SecureStore.credentials() != nil
         current=snapshot.current;sessions=snapshot.sessions;readingBuffer=snapshot.readings;readings=Self.displayReadings(snapshot.readings,average:snapshot.current==nil);metrics=snapshot.metrics
         serverData=snapshot.bootstrap;analysisData=snapshot.analysis;sleepData=snapshot.sleep;ownerName=snapshot.owner
@@ -87,17 +88,17 @@ struct AppArchiveSnapshot:Sendable {
         gym.apply(settings.auto_detection)
         api.onStatus={[weak self] status in Task{@MainActor in self?.uploadStatus=status}}
         api.onUpload={[weak self] in Task{@MainActor in self?.refreshArchiveStatus()}}
-        api.onAcknowledged={[weak self] in Task{@MainActor in self?.refreshArchiveStatus();self?.maintainStorage();self?.refreshSleepAutomatically()}}
+        api.onAcknowledged={[weak self] in Task{@MainActor in self?.refreshArchiveStatus();self?.maintainStorage();self?.refreshSleepAutomatically();await self?.food.syncPending()}}
         ring.onBluetoothActivity={[weak self] in self?.api.noteBluetoothActivity()}
         ring.onLive={[weak self] value,time in self?.receive(value,at:time)}
         ring.onHistory={[weak self] in self?.archiveNeedsMetrics=true;self?.recorded.historyChanged()}
         ring.onRecordedPrepare={[weak self] activity in
             guard let self,let id=ring.logicalRingID else{throw AppError.message("Configurazione cardio incompleta")}
-            try await recorded.prepare(ring:id,version:ring.capabilities[3] ?? 0,activity:activity,profile:settings.profile,workoutID:continuousCardio ? nil:current.map{$0.remoteID ?? $0.id.uuidString})
+            try await recorded.prepare(ring:id,version:ring.capabilities[3] ?? 0,activity:activity,profile:settings.profile,workoutID:current.map{$0.remoteID ?? $0.id.uuidString})
         }
         ring.onRecordedStartResolved={[weak self] accepted in try await self?.recorded.resolvePreparedStart(accepted)}
         recorded.onResult={[weak self] value in self?.receiveRecorded(value)}
-        ring.onIdle={[weak self] in self?.maintainContinuousCardio()}
+        ring.onIdle={[weak self] in self?.maintainWorkoutAcquisition()}
         ring.onJournal={[weak self] in self?.api.upload()}
         gym.onCandidate={[weak self] id,date in self?.startWorkout(auto:true,id:id,at:date)}
         gym.onReply={[weak self] id,name,negative in self?.resolveCandidate(id:id,name:name,negative:negative)}
@@ -108,7 +109,7 @@ struct AppArchiveSnapshot:Sendable {
         Task{await refreshBatteryNotificationStatus()}
         pending=snapshot.pending;journalCount=snapshot.journalCount
         if current==nil,let id=gym.engine.state.candidateSessionID,let date=gym.engine.state.candidateAt{startWorkout(auto:true,id:id,at:date)}
-        ticking=Task{[weak self] in var ticks=0;while !Task.isCancelled{try? await Task.sleep(nanoseconds:1_000_000_000);guard !Task.isCancelled,let self else{return};ring.maintenance();recorded.tick();maintainContinuousCardio();refreshArchiveStatus();refreshSleepAutomatically();ticks+=1;if ticks%30==0{Task{await self.refresh()}}}}
+        ticking=Task{[weak self] in var ticks=0;while !Task.isCancelled{try? await Task.sleep(nanoseconds:1_000_000_000);guard !Task.isCancelled,let self else{return};ring.maintenance();recorded.tick();maintainWorkoutAcquisition();refreshArchiveStatus();refreshSleepAutomatically();ticks+=1;if ticks%30==0{Task{await self.refresh()}}}}
         let arguments=ProcessInfo.processInfo.arguments
         if let i=arguments.firstIndex(of:"--diary-keep-window"),i+3<arguments.count,let start=Double(arguments[i+1]),let end=Double(arguments[i+2]),let cutoff=Double(arguments[i+3]){
             let rule=DiaryCleanup(retain_start:start,retain_end:end,created_before:cutoff)
@@ -116,7 +117,6 @@ struct AppArchiveSnapshot:Sendable {
         }
 
         if let i=arguments.firstIndex(of:"--energy-sex"),i+1<arguments.count,["male","female"].contains(arguments[i+1]){let sex=arguments[i+1];Task{await setEnergySex(sex)}}
-        if ProcessInfo.processInfo.arguments.contains("--enable-continuous-cardio"){Task{await setContinuousCardio(true)}}
         if ProcessInfo.processInfo.arguments.contains("--spo2-stop-probe") {
             Task{[weak self] in for _ in 0..<90 {
                 guard let self else{return}
@@ -136,7 +136,7 @@ struct AppArchiveSnapshot:Sendable {
     func setForeground(_ active:Bool){
         let becameActive=active && !foreground;foreground=active
         ring.setForeground(active);api.setForeground(active)
-        if becameActive{sleepRefreshSchedule.becameActive(at:Date());refreshSleepAutomatically()}
+        if becameActive{sleepRefreshSchedule.becameActive(at:Date());refreshSleepAutomatically();Task{await food.syncPending()}}
     }
     private func refreshSleepAutomatically(){
         guard sleepRefreshSchedule.reserve(at:Date(),foreground:foreground,enrolled:enrolled,inFlight:refreshingSleep) else{return}
@@ -273,77 +273,74 @@ struct AppArchiveSnapshot:Sendable {
             }
             var session=WorkoutSession(id:id,activityName:settings.config.activity_name?.nilIfEmpty ?? (auto ? "Attività da confermare":"Allenamento"),startedAt:date,config:settings.config,profile:settings.profile,runningSince:date)
             session.auto_detected=auto;session.provisional=auto;session.source=auto ? "geofence_heart_rate":"manual"
-            try await commit(session,action:"started");if !auto{gym.resolve()}
+            try await commit(session,action:"started");if !auto{gym.resolve()};nextContinuousAttempt = .distantPast
         }
     }
-    func pause(){changeWorkout{[self] in guard var session=current,session.state=="running" else{return};session.accumulated=session.elapsed();session.runningSince=nil;session.state="paused";try await commit(session,action:"paused")}}
+    func pause(){changeWorkout{[self] in guard var session=current,session.state=="running" else{return};session.accumulated=session.elapsed();session.runningSince=nil;session.state="paused";try await commit(session,action:"paused");ring.setOperatingMode(.daily);await ring.stopSport()}}
     func resume(){changeWorkout{[self] in guard var session=current,session.state=="paused" else{return};session.runningSince=Date();session.state="running";try await commit(session,action:"resumed")}}
-    func end(){changeWorkout{[self] in guard var session=current else{return};session.accumulated=session.elapsed();session.runningSince=nil;session.endedAt=Date();session.state="ended";try await commit(session,action:"ended");gym.resolve();if !continuousCardio{Task{await ring.stopSport()}}}}
+    func end(){changeWorkout{[self] in guard var session=current else{return};session.accumulated=session.elapsed();session.runningSince=nil;session.endedAt=Date();session.state="ended";try await commit(session,action:"ended");gym.resolve();ring.setOperatingMode(.daily);await ring.stopSport()}}
     func resolveCandidate(id:UUID,name:String?,negative:Bool){
         changeWorkout{[self] in
             guard var session=(current?.id==id ? current:sessions.first{$0.id==id}),session.auto_detected else{return}
             if negative {
                 guard session.state != "false_detection" else{return};session.accumulated=session.elapsed();session.runningSince=nil;session.state="false_detection";session.endedAt=Date();session.provisional=false
             }else{guard let text=name?.trimmingCharacters(in:.whitespacesAndNewlines),!text.isEmpty,text.count<=80 else{return};session.activityName=text;session.provisional=false}
-            let active=current?.id==id;try await commit(session,action:negative ? "false_detection":"activity_updated",active:active);gym.resolve()
+            let active=current?.id==id;try await commit(session,action:negative ? "false_detection":"activity_updated",active:active);gym.resolve();if negative && active{ring.setOperatingMode(.daily);await ring.stopSport()}
         }
     }
-    func startRingSport(recordedOnly:Bool=false)async{guard let selected=settings.config.activity_id,allowedActivities.contains(where:{$0.0==selected}),(0...65535).contains(selected),let age=settings.profile.age,let rest=settings.profile.resting_hr else{message="Scegli un’attività compatibile e inserisci età e FC a riposo nel profilo";return}
-        do{
-            if recordedOnly,current==nil,!continuousCardio {
-                guard !changingWorkout else{throw AppError.message("Salvataggio allenamento in corso")}
-                let session=WorkoutSession(id:UUID(),activityName:settings.config.activity_name?.nilIfEmpty ?? "Allenamento",startedAt:Date(),config:settings.config,profile:settings.profile,runningSince:Date())
-                try await commit(session,action:"started")
-            }
-            if recordedOnly,ring.recordedWorkoutProbeActive{return}
-            try await ring.startSport(activity:UInt16(selected),age:age,resting:rest,recordedOnly:recordedOnly)
-            pendingSportStart=nil
-        }catch is OuraStartDeferred{pendingSportStart=recordedOnly;pendingSportUntil=Date().addingTimeInterval(900);continuousStatus="Allineamento storico · avvio automatico appena pronto";nextContinuousAttempt = .distantPast}
-        catch{pendingSportStart=nil;message=error.localizedDescription}
+    func startRingSport(recordedOnly:Bool=true)async{
+        if current==nil{startWorkout();return}
+        if current?.state=="paused"{resume();return}
+        pendingSportStart=true;nextContinuousAttempt = .distantPast
+        maintainWorkoutAcquisition()
     }
     func stopRingSport()async {
-        pendingSportStart=nil
-        await ring.stopSport()
-        if continuousCardio{continuousStatus="Completo il segmento · ripresa automatica";nextContinuousAttempt=Date().addingTimeInterval(5)}
+        // Stop is a workout stop, never an instruction to immediately restart.
+        if current != nil{end();return}
+        pendingSportStart=nil;ring.setOperatingMode(.daily);await ring.stopSport()
     }
-    func setContinuousCardio(_ enabled:Bool)async {
-        do{
-            try await store.perform{try $0.save(enabled,key:"cardio.continuous.enabled")}
-            continuousCardio=enabled;recorded.continuousMode=enabled;nextContinuousAttempt = .distantPast
-            if !enabled{pendingSportStart=nil}
-            if !enabled,current==nil{await ring.stopSport()}
-            continuousStatus=enabled ? "Cardio esteso attivo · diario separato":"Cardio esteso disattivato"
-            maintainContinuousCardio()
-        }catch{message="Preferenza cardio non salvata"}
-    }
-    private func maintainContinuousCardio(){
-        guard (continuousCardio || (pendingSportStart != nil && Date()<pendingSportUntil)),!controllingContinuous,!changingWorkout,ring.ready,!ring.busy,!ring.spo2ProbeActive,Date()>=nextContinuousAttempt else{return}
-        nextContinuousAttempt=Date().addingTimeInterval(10);controllingContinuous=true
+    private func maintainWorkoutAcquisition(){
+        let now=Date()
+        let mode=WorkoutRecordingPolicy.mode(workoutState:current?.state,gymEnabled:settings.auto_detection.enabled,
+            insideGym:gym.engine.state.inside,cooldownUntil:gym.engine.state.cooldownUntil,now:now)
+        ring.setOperatingMode(mode)
+        guard !controllingContinuous,!changingWorkout,ring.ready,!ring.busy,!ring.spo2ProbeActive,now>=nextContinuousAttempt else{return}
+        nextContinuousAttempt=now.addingTimeInterval(3);controllingContinuous=true
         Task{defer{controllingContinuous=false}
-            // Charging is an explicit ring state. Missing HR is not a wear sensor.
-            if batteryChargeState?.isCharging == true {
-                continuousStatus="Cardio esteso sospeso durante la carica"
-                if ring.recordedWorkoutProbeActive{await ring.stopSport()};return
+            guard mode == .workout,batteryChargeState?.isCharging != true else{
+                pendingSportStart=nil
+                if ring.recordedWorkoutProbeActive{await ring.stopSport()}
+                monitoringStatus=mode == .gymObservation ? "Rilevamento palestra · attendo l’inizio dell’attività":"Raccolta automatica nell’anello"
+                return
             }
             if ring.recordedWorkoutProbeActive {
-                if ContinuousCardioPolicy.needsRotation(recorded.result,at:Date()){
-                    continuousStatus="Salvataggio segmento cardio · ripresa automatica";await ring.stopSport()
-                }else{continuousStatus="Cardio esteso attivo · diario separato"}
+                // Rotation uses the request timestamp, not a successful model
+                // output. A weak signal cannot disable bounded processing.
+                if WorkoutRecordingPolicy.needsRotation(startedAt:ring.sportStartedAt,now:Date()){
+                    monitoringStatus="Salvataggio segmento allenamento";await ring.stopSport()
+                }else{monitoringStatus="Cardio allenamento attivo"}
                 return
             }
             guard recorded.canPrepare else{return}
             if recorded.hasContext,recorded.result?.final != true {
                 recorded.historyChanged()
-                if ring.historyDataDrained,(try? await ring.activityIsInactive()) == true,await recorded.releaseInactiveCapture(){}else{continuousStatus="Completo il segmento cardio prima di riprendere";return}
+                if ring.historyDataDrained,(try? await ring.activityIsInactive()) == true,
+                   await recorded.releaseInactiveCapture(){}else{monitoringStatus="Completo i dati dell’allenamento precedente";return}
             }
-            guard let age=settings.profile.age,let resting=settings.profile.resting_hr else{continuousStatus="Completa il profilo per il cardio esteso";return}
-            let activity=current?.config.activity_id ?? settings.config.activity_id ?? 65535
+            guard current?.state=="running" else{return}
+            guard let age=settings.profile.age,let resting=settings.profile.resting_hr else{monitoringStatus="Completa età e FC a riposo per registrare il cardio";return}
+            let activity=current?.config.activity_id ?? 65535
             guard (0...65535).contains(activity) else{return}
-            do{try await ring.startSport(activity:UInt16(activity),age:age,resting:resting,recordedOnly:pendingSportStart ?? true);pendingSportStart=nil;continuousStatus="Cardio esteso attivo · diario separato"}
-            catch{continuousStatus=error.localizedDescription;nextContinuousAttempt=Date().addingTimeInterval(30)}
+            do{
+                try await ring.startSport(activity:UInt16(activity),age:age,resting:resting,recordedOnly:true)
+                pendingSportStart=nil;monitoringStatus="Cardio allenamento attivo"
+            }catch is OuraStartDeferred{monitoringStatus="Sincronizzazione in corso · l’allenamento riparte appena pronto"}
+            catch{monitoringStatus=error.localizedDescription;nextContinuousAttempt=Date().addingTimeInterval(15)}
         }
     }
     func regionEvent(_ inside:Bool){
+        if !inside,current?.auto_detected==true{end()}
+        nextContinuousAttempt = .distantPast;maintainWorkoutAcquisition()
         let payload:JSONValue = .object(["source":.string("geofence"),"gym_id":.string(settings.auto_detection.gym.id),"event":.string(inside ? "location_arrival":"location_exit")]),date=Date(),api=api
         store.enqueue({try $0.append(kind:"device_status",payload:payload,at:date);api.upload()},onError:{[weak self] _ in Task{@MainActor in self?.message="Evento palestra non salvato"}})
     }
@@ -423,7 +420,10 @@ struct AppArchiveSnapshot:Sendable {
     }
     func refreshSleep()async{
         guard enrolled,!refreshingSleep else{return};refreshingSleep=true;defer{refreshingSleep=false}
-        do{let value=try await api.request(path:"mobile/sleep",query:[URLQueryItem(name:"days",value:"14")]);sleepData=value;sleepStatus=value["processing_error"].string ?? "";sleepRefreshSchedule.completed(at:Date(),succeeded:true)
+        do{var value=try await api.request(path:"mobile/sleep",query:[URLQueryItem(name:"days",value:"14")])
+            let projectionCount=value["periods"].array.count
+            var object=value.object;object["periods"] = .array(SleepEpisodeProjection.select(value["periods"].array));value = .object(object)
+            sleepData=value;sleepStatus=value["processing_error"].string ?? "";sleepRefreshSchedule.completed(at:Date(),succeeded:true)
             // One overwritten operational snapshot, without sample values or
             // phase arrays; the phone does not retain a second sleep archive.
             let summaries=value["periods"].array.prefix(32).map{period in JSONValue.object([
@@ -431,7 +431,7 @@ struct AppArchiveSnapshot:Sendable {
                 "has_total":.bool(period["total_sleep_seconds"] != .null),"has_stages":.bool(period["stage_seconds"] != .null),
                 "phase_count":.number(Double(period["phases_30_seconds"].string?.count ?? 0)),
                 "spo2_samples":period["spo2"]["sample_count"],"breathing_samples":period["respiratory_rate"]["sample_count"]])}
-            sleepDiagnostics.submit(.object(["at":.number(Date().timeIntervalSince1970),"processing_status":value["processing_status"],"processing_error":value["processing_error"],"last_processed_at":value["last_processed_at"],"period_count":.number(Double(value["periods"].array.count)),"periods":.array(Array(summaries))]))
+            sleepDiagnostics.submit(.object(["at":.number(Date().timeIntervalSince1970),"processing_status":value["processing_status"],"processing_error":value["processing_error"],"last_processed_at":value["last_processed_at"],"period_count":.number(Double(value["periods"].array.count)),"source_projection_count":.number(Double(projectionCount)),"periods":.array(Array(summaries))]))
         }
         catch{sleepStatus=sleepData == .null ? "Sonno non disponibile: riprova quando il server è raggiungibile":"Ultimi dati di questa apertura · aggiornamento rinviato";sleepRefreshSchedule.completed(at:Date(),succeeded:false)}
     }

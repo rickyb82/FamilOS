@@ -3,6 +3,26 @@ import SQLite3
 @testable import HomePulse
 
 final class HomePulseTests:XCTestCase {
+    func testOrdinarySyncDoesNotPollBatteryOrHistoryLikeAWorkout(){
+        XCTAssertEqual(RingSyncPolicy.interval(foreground:false,recording:false,charging:false),900)
+        XCTAssertEqual(RingSyncPolicy.interval(foreground:true,recording:false,charging:false),60)
+        XCTAssertEqual(RingSyncPolicy.interval(foreground:false,recording:true,charging:false),5)
+        XCTAssertEqual(RingSyncPolicy.batteryInterval(charging:false),900)
+        XCTAssertEqual(RingSyncPolicy.batteryInterval(charging:true),15)
+    }
+    func testFoodDraftAndPendingEntryKeepStableIdentityAfterReopen()throws{
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("food.sqlite3")
+        let store=try EventStore(url:url)
+        let entry=FoodEntry(date:"2026-01-03",meal:"cena",text:"Pasto sintetico",items:[FoodItem(name:"Piatto sintetico",quantity:"una porzione",kcal:500,protein_g:25,carbs_g:60,fat_g:16,fiber_g:5)],estimated:true)
+        try store.save(entry,key:"food.synthetic.draft");try store.save([entry],key:"food.synthetic.outbox")
+        let reopened=try EventStore(url:url)
+        XCTAssertEqual(reopened.load(FoodEntry.self,key:"food.synthetic.draft"),entry)
+        XCTAssertEqual(reopened.load([FoodEntry].self,key:"food.synthetic.outbox")?.first?.id,entry.id)
+        XCTAssertNil(reopened.load(FoodEntry.self,key:"food.another-account.draft"))
+        try reopened.save([FoodEntry](),key:"food.synthetic.outbox")
+        XCTAssertEqual(reopened.load([FoodEntry].self,key:"food.synthetic.outbox"),[])
+        XCTAssertEqual(FoodCalendar.key(Date(timeIntervalSince1970:1767310200)),"2026-01-02")
+    }
     func testFirmwareSleepAnalysisRequestIsNonForcingAndStatusIsNotAResult()throws{
         XCTAssertEqual(OuraWire.checkSleepAnalysisRequest,Data([0x28,1,0]))
         XCTAssertEqual(try OuraWire.sleepAnalysisResult(Data([0x29,1,0])),0)
@@ -85,7 +105,7 @@ final class HomePulseTests:XCTestCase {
         XCTAssertFalse(RecordedBuilder.canReleaseInactive(cardioRecords(),hasResult:false))
         let closed=cardioRecords()+[RecordedRaw(row:10,data:cardioFrame(0x6c,1200,[3,11]))]
         XCTAssertTrue(RecordedBuilder.canReleaseInactive(closed,hasResult:false))
-        XCTAssertFalse(RecordedBuilder.canReleaseInactive(closed,hasResult:true))
+        XCTAssertTrue(RecordedBuilder.canReleaseInactive(closed,hasResult:true))
     }
     func testReceiptMetadataIsBoundedWithoutLosingPendingEvents()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString);defer{try? FileManager.default.removeItem(at:folder)}
@@ -243,13 +263,46 @@ final class HomePulseTests:XCTestCase {
         var later=context;later.afterRow=last-1
         XCTAssertNil(try store.recordedNextSessionRow(context:later))
     }
-    func testContinuousCardioDefaultAndExplicitOptOutSurviveReopen()throws{
+    func testOrdinaryRecordingMigratesLegacyAlwaysOnPreferenceAndSurvivesReopen()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString);defer{try? FileManager.default.removeItem(at:folder)}
         let path=folder.appendingPathComponent("synthetic.sqlite"),store=try EventStore(url:path)
-        XCTAssertTrue(AppArchiveSnapshot.load(store).continuousCardio)
+        try store.save(true,key:"cardio.continuous.enabled")
+        XCTAssertFalse(AppArchiveSnapshot.load(store).continuousCardio)
+        XCTAssertEqual(store.load(Bool.self,key:"cardio.continuous.enabled"),false)
+        XCTAssertEqual(store.load(Bool.self,key:"cardio.restoreDailyOnce"),true)
         try store.save(false,key:"cardio.continuous.enabled")
         let reopened=try EventStore(url:path)
         XCTAssertFalse(AppArchiveSnapshot.load(reopened).continuousCardio)
+    }
+    func testWorkoutOnlyAcquisitionStatesAndRotationDoNotDependOnValidHR(){
+        let now=Date(timeIntervalSince1970:10000)
+        XCTAssertEqual(WorkoutRecordingPolicy.mode(workoutState:nil,gymEnabled:false,insideGym:false,cooldownUntil:nil,now:now),.daily)
+        XCTAssertEqual(WorkoutRecordingPolicy.mode(workoutState:"running",gymEnabled:false,insideGym:false,cooldownUntil:nil,now:now),.workout)
+        XCTAssertEqual(WorkoutRecordingPolicy.mode(workoutState:"paused",gymEnabled:true,insideGym:true,cooldownUntil:nil,now:now),.daily)
+        XCTAssertEqual(WorkoutRecordingPolicy.mode(workoutState:nil,gymEnabled:true,insideGym:true,cooldownUntil:nil,now:now),.gymObservation)
+        XCTAssertEqual(WorkoutRecordingPolicy.mode(workoutState:nil,gymEnabled:true,insideGym:true,cooldownUntil:now.addingTimeInterval(60),now:now),.daily)
+        XCTAssertTrue(WorkoutRecordingPolicy.needsRotation(startedAt:now.addingTimeInterval(-3600),now:now))
+        XCTAssertFalse(WorkoutRecordingPolicy.needsRotation(startedAt:now.addingTimeInterval(-3599),now:now))
+    }
+    func testSleepEpisodeProjectionKeepsCompleteNativeRevisionAndDistinctNap(){
+        func period(_ id:String,_ start:Double,_ end:Double,_ native:Bool,_ complete:Bool)->JSONValue{
+            .object(["id":.string(id),"started_at":.number(start),"ended_at":.number(end),"source":.string(native ? "oura-ecore":"oura-ring-bedtime"),"total_sleep_seconds":complete ? .number(end-start-60):.null,"stage_seconds":complete ? .object(["awake":.number(60),"rem":.number(600),"light":.number(600),"deep":.number(600)]):.null])
+        }
+        let first=period("partial",1000,4000,true,true),long=period("final",1046,9000,true,true),empty=period("firmware",990,9010,false,false),nap=period("nap",20000,21000,true,true)
+        let selected=SleepEpisodeProjection.select([first,long,empty,nap])
+        XCTAssertEqual(Set(selected.compactMap{$0["id"].string}),Set(["final","nap"]))
+        XCTAssertEqual(SleepEpisodeProjection.select([nap,empty,long,first]),selected)
+    }
+    func testLegacyContextIsArchivedWithoutDeletingUnsyncedSensorRecords()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString);defer{try? FileManager.default.removeItem(at:folder)}
+        let store=try EventStore(url:folder.appendingPathComponent("synthetic.sqlite"))
+        try store.save(true,key:"cardio.continuous.enabled")
+        let context=cardioContext();try store.save(context,key:"recorded.context")
+        let before=store.pendingCount
+        try store.migrateWorkoutOnlyCardio()
+        XCTAssertNil(store.load(RecordedContext.self,key:"recorded.context"))
+        XCTAssertGreaterThan(store.pendingCount,before)
+        let after=store.pendingCount;try store.migrateWorkoutOnlyCardio();XCTAssertEqual(store.pendingCount,after)
     }
     func testEnergyProfileParameterIsOptionalAndRoundTrips()throws{
         var profile=try JSONDecoder().decode(BodyProfile.self,from:Data("{\"weight_kg\":80}".utf8))

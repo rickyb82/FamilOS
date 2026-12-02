@@ -28,7 +28,7 @@ from .activity import parse_exercise_latest
 from .motion import parse_motion_record, parse_activity_record
 from .breathing import decode_breathing_record, decode_sleep_breathing_record
 from .workout import validate_profile, validate_plan, composition, schedule, energy_for_interval
-from .sleep import GEN3_CONTRACT, normalize_bedtime, normalize_period, merge_period, coalesce_periods, period_groups, period_detail_rank, verified_run, MAX_PERIODS_PER_RUN, NATIVE_ABI
+from .sleep import GEN3_CONTRACT, normalize_bedtime, normalize_period, merge_period, select_sleep_periods, period_groups, period_detail_rank, verified_run, MAX_PERIODS_PER_RUN, NATIVE_ABI
 from . import recorded, spo2, processing as history_processing
 
 
@@ -485,7 +485,7 @@ class HomePulseStore:
         if type(days) is not int or not 1<=days<=90:raise StoreError('Intervallo sonno non valido')
         now=time.time();start=now-days*86400
         with self.connection() as db:
-            periods=coalesce_periods([json.loads(row['period']) for row in db.execute(
+            periods=select_sleep_periods([json.loads(row['period']) for row in db.execute(
                 'SELECT period FROM sleep_periods WHERE owner_id=? AND ended_at>=? AND started_at<=? ORDER BY started_at DESC',
                 (owner,start,now))])
             for period in periods:
