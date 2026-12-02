@@ -9,10 +9,12 @@ import {
 } from '../lib/wellness'
 import './Wellness.css'
 import SleepPanel from './SleepPanel'
+import NutritionPanel from './NutritionPanel'
 import { MiniHeart, SharedTimeline, EMPTY_POINTS } from './WellnessCharts'
 
-type View = 'dashboard' | 'sleep' | 'plan' | 'profile' | 'calendar' | 'devices'
+type View = 'dashboard' | 'sleep' | 'nutrition' | 'plan' | 'profile' | 'calendar' | 'devices'
 const VIEWS: Array<{ id: View; label: string; icon: string }> = [
+  { id: 'nutrition', label: 'Alimentazione', icon: 'plan' },
   { id: 'dashboard', label: 'Panoramica', icon: 'pulse' }, { id: 'sleep', label: 'Sonno', icon: 'moon' }, { id: 'plan', label: 'La mia scheda', icon: 'plan' },
   { id: 'profile', label: 'Profilo', icon: 'person' }, { id: 'calendar', label: 'Calendario', icon: 'calendar' },
   { id: 'devices', label: 'iPhone e anello', icon: 'phone' },
@@ -172,6 +174,7 @@ export default function Wellness() {
         <HistoryList sessions={snapshot?.sessions || []} selected={selected} onSelect={id => setSelected(id)} />
       </>}
       {view === 'sleep' && <SleepPanel key={`${me?.user.id}:${demo}`} demo={demo} />}
+      {view === 'nutrition' && <NutritionPanel key={`${me?.user.id}:${demo}`} demo={demo} />}
       {view !== 'dashboard' && view !== 'devices' && view !== 'sleep' && !snapshot && <div className="wl-card" role="status">Caricamento del tuo profilo…</div>}
       {view === 'plan' && snapshot && <PlanEditor key={demo ? 'demo' : 'personal'} config={personalConfig} disabled={demo || !!busy} onSave={async next => { const saved = await perform('settings', () => wellness.settings({ config: next })); if (saved) setNotice('Scheda salvata nel tuo profilo.'); return !!saved }} />}
       {view === 'profile' && snapshot && <ProfileEditor key={demo ? 'demo' : 'personal'} profile={snapshot.settings.profile} disabled={demo || !!busy} onSave={async profile => { const saved = await perform('settings', () => wellness.settings({ profile })); if (saved) setNotice('Profilo aggiornato.'); return !!saved }} />}

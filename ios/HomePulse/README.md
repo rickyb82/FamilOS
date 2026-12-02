@@ -42,7 +42,7 @@ Scrivi attività aggiorna la stessa sessione. Non mi alleno la contrassegna come
 
 I frame sensori vengono scritti nel journal SQLite prima del filtro fisiologico. Nonce e risposte di autenticazione vengono esclusi dopo la ricostruzione del frame, anche quando arrivano frammentati o concatenati. Il formato storico FE non decodificato viene conservato come trasporto opaco e interrompe l’avanzamento del cursore.
 
-Gli eventi hanno UUID stabile, sequenza locale e ora di acquisizione. WAL e transazioni mantengono atomici dati storici e checkpoint; il download è limitato a 64 record per richiesta, 32 pagine per passaggio. Se il backlog continua, il passaggio successivo riprende dal checkpoint; a storico esaurito viene ricontrollato ogni 60 secondi durante i risvegli disponibili. Anche stato e ultimi dati della funzione cardio attività vengono letti ogni 60 secondi quando il collegamento è libero. Non vengono inviati comandi di cancellazione memoria. Il cursore resta invariato se conteggio, ordine o formato sono incoerenti.
+Gli eventi hanno UUID stabile, sequenza locale e ora di acquisizione. WAL e transazioni mantengono atomici dati storici e checkpoint; il download è limitato a 64 record per richiesta, 32 pagine per passaggio. Se il backlog continua, il passaggio successivo riprende dal checkpoint; a storico esaurito viene ricontrollato ogni minuto in primo piano e fino a 15 minuti in background durante i risvegli disponibili. All’apertura lo storico torna subito dovuto. Le letture di stato cardio e batteria ordinaria sono diradate; durante la registrazione dedicata lo storico è più frequente. Non vengono inviati comandi di cancellazione memoria. Il cursore resta invariato se conteggio, ordine o formato sono incoerenti.
 
 Una coda separata alimenta URLSession background, con ritentativi al ritorno della rete o dell’app in primo piano. La risposta server deve confermare il batch e gli ID specifici: vengono eliminati dalla coda soltanto gli ID accettati, e i rispettivi payload vengono eliminati anche dal journal locale dopo il commit della conferma. Un errore o una conferma parziale non cancella i campioni rimanenti.
 
@@ -143,7 +143,7 @@ I contatori della prova separano dati iniziali, sessione aperta e arrivi dopo l�
 
 ## Cardio registrato interamente locale
 
-In Allenamento scegliere l’attività e premere **Avvia cardio registrato offline**. Se non esiste una sessione, viene avviata anche la scheda. Il ponte allinea lo storico prima di fissare il confine della nuova registrazione, sospende il live a riposo e recupera i record incrementali. **Arresta registrazione cardio** chiude soltanto la misura nell’anello; **Termina** chiude anche la sessione della scheda. Il live viene ripristinato dopo lo stop.
+In Allenamento scegliere l’attività e premere **Inizia allenamento**. Il ponte allinea lo storico prima della registrazione e acquisisce il cardio dedicato. **Pausa** e **Termina** fermano la richiesta nell’anello e ripristinano la raccolta ordinaria AUTO. Fuori allenamento non viene mantenuto il cardio REQUESTED. Le lunghe registrazioni sono segmentate ogni ora; la rotazione non dipende dalla disponibilità di BPM validi.
 
 Il modello WHR U2.5.1 viene eseguito con il JIT completo LibTorch 1.12.0 sulla CPU dell’iPhone, su un actor distinto dall’interfaccia e dall’archiviazione. Il simulatore usa soltanto il bridge di indisponibilità: non genera finti risultati del modello. La registrazione resta nel journal e il contesto locale permette di riprendere l’elaborazione dopo una riapertura. Ogni elaborazione è limitata a 6 ore e 21.601 punti; questi sono limiti del nostro adattatore, non del sensore.
 
@@ -201,3 +201,7 @@ Il sonno Gen3 recupera i periodi a letto dal record firmware0x76 usando l’orol
 
 
 La versione20 mostra nel riepilogo Sonno i campioni respiratori Gen3 elaborati da FamilOS, con media, estremi e conteggio riferiti al periodo scelto. Home e Diario ricevono la stessa serie storica. Richiede il backend con decoder0x6a aggiornato; l’aggiornamento rielabora i record già archiviati senza nuovi download dell’anello.
+
+## Alimentazione e modalità ordinaria
+
+Diario → Alimentazione offre voce, testo, stime AI da confermare e correzioni dei giorni precedenti. Pasti e report risiedono sul server; il telefono conserva soltanto bozze e invii non confermati. Metodo, obiettivi e limitazioni sono in [HOME-PULSE-ALIMENTAZIONE.md](../../docs/HOME-PULSE-ALIMENTAZIONE.md).

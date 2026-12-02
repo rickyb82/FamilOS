@@ -197,6 +197,70 @@ async def mobile_sleep(days:int=Query(default=14,ge=1,le=90),device:dict=Depends
     return await asyncio.to_thread(store().sleep,device['owner_id'],days)
 
 
+def nutrition_store():
+    from ..services.homepulse.nutrition import NutritionStore
+    archive=store()
+    return NutritionStore(archive.base,archive.daily_energy)
+
+
+async def nutrition_owner(request:Request,db:AsyncSession=Depends(get_db)):
+    if request.headers.get('authorization','').startswith('Bearer '):
+        device=await bridge(request,db)
+        return await db.get(User,device['owner_id'])
+    return (await require_adult(await require_auth(request,db))).user
+
+
+@router.get('/nutrition/day')
+async def nutrition_day(date:str|None=None,user:User=Depends(nutrition_owner)):
+    try:return await asyncio.to_thread(nutrition_store().report,user.id,date)
+    except StoreError as exc:raise _error(exc) from None
+
+
+@router.get('/nutrition/reports')
+async def nutrition_reports(limit:int=Query(default=31,ge=1,le=366),user:User=Depends(nutrition_owner)):
+    return await asyncio.to_thread(nutrition_store().reports,user.id,limit)
+
+
+@router.put('/nutrition/plan')
+async def nutrition_plan(body:dict,user:User=Depends(nutrition_owner)):
+    try:return await asyncio.to_thread(nutrition_store().save_plan,user.id,body)
+    except StoreError as exc:raise _error(exc) from None
+
+
+class MealDescription(BaseModel):
+    text:str=Field(min_length=2,max_length=4000)
+
+
+nutrition_limiter=RateLimiter(20,300)
+
+
+@router.post('/nutrition/estimate')
+async def nutrition_estimate(body:MealDescription,user:User=Depends(nutrition_owner),db:AsyncSession=Depends(get_db)):
+    from ..services.homepulse.nutrition import estimate_meal
+    nutrition_limiter.check(user.id)
+    try:return await asyncio.wait_for(estimate_meal(body.text,user,db),timeout=60)
+    except StoreError as exc:raise _error(exc) from None
+    except (TimeoutError,httpx.HTTPError):raise HTTPException(503,'AI momentaneamente non disponibile. La descrizione non è stata cancellata; riprova o inserisci i valori manualmente.') from None
+
+
+@router.put('/nutrition/entries/{entry_id}')
+async def nutrition_entry(entry_id:str,body:dict,user:User=Depends(nutrition_owner)):
+    try:return await asyncio.to_thread(nutrition_store().save_entry,user.id,{**body,'id':entry_id})
+    except StoreError as exc:raise _error(exc) from None
+
+
+@router.delete('/nutrition/entries/{entry_id}')
+async def nutrition_delete(entry_id:str,revision:int=Query(ge=1),user:User=Depends(nutrition_owner)):
+    try:return await asyncio.to_thread(nutrition_store().delete_entry,user.id,entry_id,revision)
+    except StoreError as exc:raise _error(exc) from None
+
+
+@router.put('/nutrition/day/{date}/complete')
+async def nutrition_complete(date:str,body:dict,user:User=Depends(nutrition_owner)):
+    try:return await asyncio.to_thread(nutrition_store().complete_day,user.id,date,body.get('complete'))
+    except StoreError as exc:raise _error(exc) from None
+
+
 @router.post('/sessions')
 async def session(body:dict,ctx:AuthContext=Depends(require_adult)):
     try:return await asyncio.to_thread(store().manual_session,ctx.user.id,body.get('action'),body.get('session_id'),body.get('activity_name'))
@@ -221,12 +285,21 @@ async def stream(request:Request,ctx:AuthContext=Depends(require_adult)):
     return StreamingResponse(generate(),media_type='text/event-stream',headers={'Cache-Control':'no-store','X-Accel-Buffering':'no'})
 
 
+_next_nutrition_reports=0.0
+
 async def process_history_once():
     """Replay bounded overlapping jobs; outputs keep native acquisition times."""
     from ..services.homepulse.module import enabled
     from ..services.homepulse import processing
     from ..services.homepulse.sleep import NATIVE_ABI, GEN3_CONTRACT
     if not enabled():return
+    global _next_nutrition_reports
+    if time.monotonic()>=_next_nutrition_reports:
+        _next_nutrition_reports=time.monotonic()+900
+        try:await asyncio.to_thread(nutrition_store().refresh_reports)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).warning('Report alimentari rinviati; la sincronizzazione anello continua.')
     await asyncio.to_thread(store().backfill_spo2_catalog)
     url=os.getenv('HOME_PULSE_CORE_URL','http://homepulse-core:8081').rstrip('/')
     for owner in await asyncio.to_thread(store().pending_owners):

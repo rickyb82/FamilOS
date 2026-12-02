@@ -295,14 +295,32 @@ final class EventStore: @unchecked Sendable {
         do{let s=try statement("SELECT body FROM recorded_segments WHERE json_extract(CAST(body AS TEXT),'$.workoutID')=? ORDER BY started");defer{sqlite3_finalize(s)};bind(workoutID,s,1);var rows:[RecordedResult]=[];while sqlite3_step(s)==SQLITE_ROW{rows.append(try JSONDecoder().decode(RecordedResult.self,from:data(s,0)))};return rows}catch{return []}
     }}
 
+    /// One-time migration from the old always-requested cardio preference.
+    /// Archive its context, not raw records. Confirmed server copies retain the
+    /// existing receipt-based retention contract.
+    func migrateWorkoutOnlyCardio()throws{try guarded{try transaction{
+        guard load(Bool.self,key:"cardio.workoutOnly.v2") != true else{return}
+        try save(false,key:"cardio.continuous.enabled")
+        try save(true,key:"cardio.restoreDailyOnce")
+        if let old=load(RecordedContext.self,key:"recorded.context"),old.workoutID==nil{
+            _=try insert(kind:"device_status",payload:.object(["source":.string("recorded_capture_recovery"),"reason":.string("workout_only_migration"),"capture":try JSONValue.encoded(old)]),at:Date(),eventID:UUID())
+            try run("DELETE FROM kv WHERE key IN ('recorded.context','recorded.latest.token','recorded.latest')")
+        }
+        if let old=load(RecordedContext.self,key:"recorded.prepared"),old.workoutID==nil{
+            _=try insert(kind:"device_status",payload:.object(["source":.string("recorded_capture_recovery"),"reason":.string("workout_only_migration"),"capture":try JSONValue.encoded(old)]),at:Date(),eventID:UUID())
+            try run("DELETE FROM kv WHERE key='recorded.prepared'")
+        }
+        try save(true,key:"cardio.workoutOnly.v2")
+    }}}
+
     func resolvePreparedRecorded(_ context:RecordedContext,accepted:Bool)throws{try guarded{try transaction{
         guard load(RecordedContext.self,key:"recorded.prepared")?.token==context.token else{throw AppError.message("Avvio cardio non associabile")}
         if accepted{try put(try JSONEncoder().encode(context),key:"recorded.context");try run("DELETE FROM kv WHERE key='recorded.latest.token'")}
         try run("DELETE FROM kv WHERE key='recorded.prepared'")
     }}}
-    func releaseRecordedContext(_ context:RecordedContext)throws{try guarded{try transaction{
+    func releaseRecordedContext(_ context:RecordedContext,reason:String="inactive_empty_or_closed_capture")throws{try guarded{try transaction{
         guard load(RecordedContext.self,key:"recorded.context")?.token==context.token else{return}
-        _=try insert(kind:"device_status",payload:.object(["source":.string("recorded_capture_recovery"),"reason":.string("inactive_empty_or_closed_capture"),"token":.string(context.token),"after_row":.number(Double(context.afterRow)),"capture":try JSONDecoder().decode(JSONValue.self,from:JSONEncoder().encode(context))]),at:Date(),eventID:UUID())
+        _=try insert(kind:"device_status",payload:.object(["source":.string("recorded_capture_recovery"),"reason":.string(reason),"token":.string(context.token),"after_row":.number(Double(context.afterRow)),"capture":try JSONDecoder().decode(JSONValue.self,from:JSONEncoder().encode(context))]),at:Date(),eventID:UUID())
         try run("DELETE FROM kv WHERE key IN ('recorded.context','recorded.latest.token')")
     }}}
     func currentRecordedResult()->RecordedResult?{guarded{

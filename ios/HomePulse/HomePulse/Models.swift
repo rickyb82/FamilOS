@@ -197,6 +197,19 @@ struct StoredEvent: Codable, Identifiable, Sendable {
 }
 struct EventBatch: Codable, Sendable { var batch_id:String; var events:[StoredEvent] }
 struct Credentials: Codable, Sendable { var device_id:String; var access_token:String; var server:URL }
+struct FoodItem:Codable,Sendable,Equatable {
+    var name="";var quantity=""
+    var kcal:Double?;var protein_g:Double?;var carbs_g:Double?;var fat_g:Double?;var fiber_g:Double?
+}
+struct FoodEntry:Codable,Identifiable,Sendable,Equatable {
+    var id=UUID().uuidString;var date=FoodCalendar.key(Date());var meal="pranzo";var text=""
+    var items:[FoodItem]=[];var estimated=true;var assumptions="";var revision=0
+}
+enum FoodCalendar {
+    static func key(_ date:Date)->String{
+        let f=DateFormatter();f.calendar=Calendar(identifier:.gregorian);f.locale=Locale(identifier:"en_US_POSIX");f.timeZone=TimeZone(identifier:"Europe/Rome");f.dateFormat="yyyy-MM-dd";return f.string(from:date)
+    }
+}
 struct RingBinding: Codable, Sendable { var logical_ring_id:String; var owner_key_hex:String? }
 enum AppError:LocalizedError { case message(String)
     var errorDescription:String? { if case .message(let s)=self{return s};return nil }
@@ -342,5 +355,62 @@ enum ContinuousCardioPolicy {
         // Do not restart on old data or treat absence of HR as removal.
         let age=date.timeIntervalSince1970-result.availableUntil
         return age>=0 && age<90 && result.latest != nil
+    }
+}
+
+
+/// AUTO outside workouts; connected live is only a temporary gym detector.
+enum RingOperatingMode:String,Sendable {case daily,gymObservation,workout}
+enum RingSyncPolicy {
+    static func interval(foreground:Bool,recording:Bool,charging:Bool)->TimeInterval{
+        recording ? 5:(foreground ? 60:900)
+    }
+    static func batteryInterval(charging:Bool)->TimeInterval{charging ? 15:900}
+}
+enum WorkoutRecordingPolicy {
+    static let segmentSeconds:TimeInterval=3600
+    static func mode(workoutState:String?,gymEnabled:Bool,insideGym:Bool,cooldownUntil:Date?,now:Date)->RingOperatingMode{
+        if workoutState=="running"{return .workout}
+        if workoutState=="paused"{return .daily}
+        if gymEnabled && insideGym && (cooldownUntil.map{now >= $0} ?? true){return .gymObservation}
+        return .daily
+    }
+    static func needsRotation(startedAt:Date?,now:Date)->Bool{
+        guard let startedAt else{return false};return now.timeIntervalSince(startedAt)>=segmentSeconds
+    }
+}
+
+/// Canonical display selection, following the original overlap neighbourhood
+/// filter. Return one existing projection, never combine stages or endpoints.
+enum SleepEpisodeProjection {
+    static func select(_ rows:[JSONValue])->[JSONValue]{
+        let values=rows.filter{v in guard let a=v["started_at"].number,let b=v["ended_at"].number else{return false};return a.isFinite && b.isFinite && b>a}
+        func rank(_ p:JSONValue)->[Double]{
+            let native=p["source"].string=="oura-ecore"
+            let stages=p["stage_seconds"].object
+            let total=p["total_sleep_seconds"].number != nil
+            let phase30=p["phases_30_seconds"].string ?? "",phase5=p["phases_5_minutes"].string ?? ""
+            let details=[total,!stages.isEmpty,!phase30.isEmpty,!phase5.isEmpty]
+            let complete=native && total && ["awake","rem","light","deep"].allSatisfy{stages[$0]?.number != nil}
+            let any=details.contains(true)
+            return [complete ? 2:(native && any ? 1:0),(p["ended_at"].number ?? 0)-(p["started_at"].number ?? 0),any ? 1:0,Double(details.filter{$0}.count),native ? 1:0,Double(phase30.count+phase5.count),p["started_at"].number ?? 0,p["ended_at"].number ?? 0]
+        }
+        func less(_ a:JSONValue,_ b:JSONValue)->Bool{
+            let x=rank(a),y=rank(b)
+            for i in x.indices where x[i] != y[i]{return x[i]<y[i]}
+            return (a["id"].string ?? "") < (b["id"].string ?? "")
+        }
+        var selected:[String:JSONValue]=[:]
+        for p in values{
+            guard let start=p["started_at"].number,let end=p["ended_at"].number else{continue}
+            let neighbours=values.filter{($0["started_at"].number ?? .infinity)<=end && ($0["ended_at"].number ?? -.infinity)>=start}
+            guard let winner=neighbours.max(by:less) else{continue}
+            let key=(winner["id"].string ?? "")+"/"+String(winner["started_at"].number ?? 0)+"/"+String(winner["ended_at"].number ?? 0)
+            selected[key]=winner
+        }
+        return selected.values.sorted{a,b in
+            if a["started_at"].number != b["started_at"].number{return (a["started_at"].number ?? 0)>(b["started_at"].number ?? 0)}
+            return (a["id"].string ?? "")>(b["id"].string ?? "")
+        }
     }
 }

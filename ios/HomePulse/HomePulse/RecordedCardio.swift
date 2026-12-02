@@ -46,9 +46,10 @@ struct RecordedTensors:Sendable {
     var digest:String
 }
 
+enum RecordedWindowError:Error {case oversized}
+
 enum RecordedBuilder {
     static func canReleaseInactive(_ records:[RecordedRaw],hasResult:Bool)->Bool{
-        guard !hasResult else{return false}
         let hasTrace=records.contains{$0.data.first==0x73}
         let hasEnd=records.contains{let b=[UInt8]($0.data);return b.count>=8 && b[0]==0x6c && b[6]==3 && (2...11).contains(b[7])}
         return !hasTrace || hasEnd
@@ -131,7 +132,7 @@ enum RecordedBuilder {
         let begin=clock.1+Double(Int64(start)-Int64(clock.0))*0.1
         let end=Double(last-start)*0.1
         guard begin>0,end>0,end<=21_600,ppg.count<=1800,accel.count<=3600,intensity.count<=10800 else {
-            throw AppError.message("Sessione cardio oltre i limiti di elaborazione locale; tracce conservate")
+            throw RecordedWindowError.oversized
         }
         var fixed=context;fixed.revision=0
         let encoder=JSONEncoder();encoder.outputFormatting = .sortedKeys
@@ -242,7 +243,7 @@ actor RecordedModelRunner {
             let saved=try await store.perform{try $0.recordedInput(context:context)}
             guard RecordedBuilder.canReleaseInactive(saved.0,hasResult:!(result?.points.isEmpty ?? true)) else{return false}
             try await store.perform{try $0.releaseRecordedContext(context)}
-            self.context=nil;result=nil;running=false;dirty=false;status="Ripresa automatica del cardio";return true
+            self.context=nil;result=nil;running=false;dirty=false;status="Segmento archiviato · pronto per il prossimo allenamento";return true
         }catch{return false}
     }
     var canPrepare:Bool{!working && prepared==nil}
@@ -268,7 +269,7 @@ actor RecordedModelRunner {
                 }
                 let activeContext=context
                 let saved=try await store.perform{try $0.recordedInput(context:activeContext)}
-                guard saved.0.count<65_536 else{throw AppError.message("Sessione troppo estesa; tracce salvate")}
+                guard saved.0.count<65_536 else{throw RecordedWindowError.oversized}
                 guard let input=try await Task.detached(priority:.utility,operation:{try RecordedBuilder.build(context:activeContext,records:saved.0,previousAnchor:saved.1)}).value else {
                     status="Attendo tracce cardio e movimento"
                     diagnostic.submit(.object(["at":.number(Date().timeIntervalSince1970),"status":.string("awaiting_traces"),"input_record_count":.number(Double(saved.0.count)),"time_anchor_available":.bool(saved.1.flatMap{RecordedBuilder.anchor($0)} != nil),"health_values_exported":.bool(false)]));return
@@ -276,11 +277,20 @@ actor RecordedModelRunner {
                 if result?.inputDigest==input.digest{return}
                 let start=Date();let output=try await runner.run(input,context:activeContext,revision:activeContext.revision+1)
                 var updated=activeContext;updated.revision=output.revision
-                try await store.perform{try $0.commitRecorded(context:updated,result:output)}
+                let committed=updated
+                try await store.perform{try $0.commitRecorded(context:committed,result:output)}
                 self.context=updated;result=output;running = !output.final
                 status=output.signalCheck == -2 ? "Segnale cardio insufficiente · tracce conservate":output.final ? "Cardio registrato · elaborazione finale locale":"Cardio registrato · elaborazione locale"
                 diagnostic.submit(.object(["at":.number(Date().timeIntervalSince1970),"model_loaded":.bool(true),"model":.string(output.model),"revision":.number(Double(output.revision)),"output_count":.number(Double(output.points.count)),"displayable_point_count":.number(Double(output.acceptedReadings.count)),"final":.bool(output.final),"elapsed_ms":.number(Date().timeIntervalSince(start)*1000),"health_values_exported":.bool(false)]))
                 onResult?(output)
+            }catch RecordedWindowError.oversized{
+                // A stale pre-update monitoring window must not retry forever
+                // and block later workouts. Preserve raw traces and projections.
+                do{try await store.perform{try $0.releaseRecordedContext(context,reason:"oversized_legacy_window")}
+                    if self.context?.token==context.token{self.context=nil;result=nil;running=false;dirty=false}
+                    status="Tracce precedenti conservate · pronto per il nuovo allenamento"
+                }catch{status="Archiviazione delle tracce precedenti da completare";dirty=true}
+                diagnostic.submit(.object(["at":.number(Date().timeIntervalSince1970),"status":.string("legacy_window_archived"),"health_values_exported":.bool(false)]))
             }catch{status=error.localizedDescription;dirty=true
                 diagnostic.submit(.object(["at":.number(Date().timeIntervalSince1970),"status":.string("deferred"),"error":.string(error.localizedDescription),"health_values_exported":.bool(false)]))}
         }
