@@ -127,3 +127,17 @@ it('states the exact dated five-minute interval and times under the heart plot',
   const axis=screen.getByLabelText('Orari di acquisizione, Roma')
   expect(axis.textContent).toContain('17:40');expect(axis.textContent).toContain('17:45')
 })
+
+
+it('shows real central samples and a range instead of same-time vertical strokes', () => {
+  const points=[{t:0,v:60,source:'oura-ordinary-history'},{t:0,v:100,source:'oura-ordinary-history'},{t:300,v:80,source:'oura-ordinary-history'},{t:600,v:90,source:'oura-ordinary-history'},{t:1800,v:70,source:'oura-ordinary-history'}]
+  const result=model.heartTrend(points,0,1800,100)
+  expect(result.every(cell=>points.includes(cell.point))).toBe(true)
+  expect(result[0].low).toBe(60);expect(result[0].high).toBe(100);expect(result[0].count).toBe(2)
+  expect(result.map(cell=>cell.segment)).toEqual([0,0,0,1])
+  const {container}=render(<LinePlot points={points} start={0} end={1800} kind="heart" color="green" unit="BPM" label="Battito sintetico" />)
+  expect(container.querySelectorAll('polyline')).toHaveLength(1)
+  expect(container.querySelector('polyline')?.getAttribute('stroke-dasharray')).toBe('5 4')
+  expect(screen.getByText(/Fascia chiara/)).toBeTruthy()
+  expect(points).toHaveLength(5)
+})

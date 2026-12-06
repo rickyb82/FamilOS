@@ -34,6 +34,7 @@ import UIKit
     private var lastLivePacketAt:Date?;private var lastValidLivePacketAt:Date?
     private var livePacketCount=0;private var validLivePacketCount=0;private var stateFilteredValidIbiCount=0;private var flagFilteredValidIbiCount=0
     @Published var spo2Status="SpO₂: configurazione da verificare"
+    @Published private(set) var spo2CycleMinutes=5
     @Published var spo2ProbeActive=false
     private var spo2Probe:SpO2ProbeControl?
     private var spo2ProbeCounts:[String:Int]=[:];private var spo2ProbeSeen=Set<Data>()
@@ -56,6 +57,7 @@ import UIKit
     private var writeCharacteristic:CBCharacteristic?;private var notifyCharacteristic:CBCharacteristic?
     private var connectionTimeout:Task<Void,Never>?;private var connectionFailure:String?
     private var systemReconnectPending=false
+    private var lastHistoryReadAt:Date?
     private var reconnectTask:Task<Void,Never>?;private var reconnectGeneration=UUID();private var reconnectFailures=0;private var reconnectAt:Date?
     private var desired=false;private var authenticating=false;private var pairingAttempt=false
     private var foreground=true;private var chargeWakeDelay:TimeInterval?;private var waitingForChargeCheck=false
@@ -395,8 +397,11 @@ import UIKit
         guard let version=capabilities[4] else{spo2Status="SpO₂: funzione non pubblicizzata dal firmware";nextSpO2At=Date.distantFuture;return}
         let before=try OuraWire.featureStatus(await exchange(Data([0x2f,2,0x20,4]),tag:0x2f,extended:0x21),feature:4)
         spo2Before=before;let key="spo2.parameters.\(logicalRing ?? "unbound")"
+        let cycleKey="spo2.cycle.\(logicalRing ?? "unbound")"
+        let savedCycle=try await store.perform{$0.load(Int.self,key:cycleKey)}
+        spo2CycleMinutes=[1,5,15].contains(savedCycle ?? 5) ? (savedCycle ?? 5):5
         if before.mode != 1{try OuraWire.ack(await exchange(Data([0x2f,3,0x22,4,1]),tag:0x2f,extended:0x23),extended:0x23,feature:4)}
-        if let parameters=OuraWire.spo2AutomaticParameters(capabilityVersion:version){
+        if let parameters=OuraWire.spo2AutomaticParameters(capabilityVersion:version,cycleMinutes:spo2CycleMinutes){
             let desired=parameters.hex,cached=try await store.perform{$0.load(String.self,key:key)}
             if before.mode != 1 || cached != desired{
                 try OuraWire.ack(await exchange(parameters,tag:0x2f,extended:0x2a),extended:0x2a,feature:4)
@@ -406,10 +411,16 @@ import UIKit
         let after=try OuraWire.featureStatus(await exchange(Data([0x2f,2,0x20,4]),tag:0x2f,extended:0x21),feature:4)
         spo2After=after
         guard after.mode==1 else{throw AppError.message("Modalità SpO₂ automatica non confermata")}
-        spo2Status=OuraWire.spo2AutomaticParameters(capabilityVersion:version) == nil ? "SpO₂ automatica attiva · parametri del firmware":"SpO₂ automatica attiva · ciclo richiesto 1 min · attesa iniziale 3 min"
+        spo2Status=OuraWire.spo2AutomaticParameters(capabilityVersion:version,cycleMinutes:spo2CycleMinutes) == nil ? "SpO₂ automatica attiva · parametri del firmware":"SpO₂ automatica · ciclo richiesto \(spo2CycleMinutes) min"
         nextSpO2At=Date().addingTimeInterval(300);writeBatteryDiagnostic()
     }
     func refreshSpO2()async{guard ready,!busy else{return};busy=true;defer{finishOperation()};do{try await configureAutomaticSpO2()}catch{spo2Status="SpO₂: configurazione rinviata";nextSpO2At=Date().addingTimeInterval(60)}}
+    func setSpO2Cycle(_ minutes:Int)async{
+        guard [1,5,15].contains(minutes) else{return}
+        let key="spo2.cycle.\(logicalRing ?? "unbound")"
+        do{try await store.perform{try $0.save(minutes,key:key)};spo2CycleMinutes=minutes;nextSpO2At=Date.distantPast;await refreshSpO2()}
+        catch{spo2Status="Ciclo SpO₂ non salvato: riprova"}
+    }
     func startSpO2Probe()async throws {
         guard ready,!busy,capabilities[4] != nil,spo2Probe==nil,!manualControlPending else{throw AppError.message("Per la prova SpO₂ termina prima la registrazione cardio e attendi il collegamento")}
         busy=true;defer{finishOperation()}
@@ -491,6 +502,7 @@ import UIKit
         writeBatteryDiagnostic()
     }
     private func historyPages(maxPages:Int)async throws->Bool{
+        lastHistoryReadAt=Date()
         await checkSleepAnalysisIfDue()
         let key="history.cursor.\(logicalRing ?? peripheral?.identifier.uuidString ?? "unknown")"
         var cursor=try await store.perform{$0.load(UInt32.self,key:key) ?? 0}
@@ -559,6 +571,8 @@ import UIKit
         var value:[String:JSONValue]=["at":.number(Date().timeIntervalSince1970),"status":.string(batteryStatus),"ring_status":.string(status),"connected":.bool(connected),"ready":.bool(ready),"busy":.bool(busy),"foreground":.bool(foreground),"waiting_for_charge_check":.bool(waitingForChargeCheck),"bluetooth_state":.number(Double(central?.state.rawValue ?? -1)),"peripheral_state":.number(Double(peripheral?.state.rawValue ?? -1))]
         value["operating_mode"] = .string(desiredOperatingMode.rawValue)
         value["system_reconnect_pending"] = .bool(systemReconnectPending)
+        value["next_history_check_at"] = .number(nextHistoryAt.timeIntervalSince1970)
+        if let lastHistoryReadAt{value["last_history_attempt_at"] = .number(lastHistoryReadAt.timeIntervalSince1970)}
         value["operating_mode_pending"] = .bool(operatingModeDirty)
         value["requested_workout_active"] = .bool(recordedWorkoutProbeActive)
         if let batteryAt{value["battery_read_at"] = .number(batteryAt.timeIntervalSince1970)}
@@ -574,6 +588,7 @@ import UIKit
         if let lastValidLivePacketAt{value["last_valid_live_packet_at"] = .number(lastValidLivePacketAt.timeIntervalSince1970)}
         if let spo2Before{value["spo2_mode_before"] = .number(Double(spo2Before.mode))}
         value["spo2_probe_active"] = .bool(spo2ProbeActive)
+        value["spo2_cycle_minutes_requested"] = .number(Double(spo2CycleMinutes))
         value["spo2_probe_record_counts"] = .object(spo2ProbeCounts.mapValues{.number(Double($0))})
         if let probe=spo2Probe {
             value["spo2_probe_restore_at"] = .number(probe.restoreAt.timeIntervalSince1970)

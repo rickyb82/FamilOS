@@ -159,7 +159,7 @@ La compatibilità numerica sintetica e la qualità sui segnali reali del Gen3 so
 
 ## Monitoraggio separato dalle sessioni
 
-In Impostazioni, **Cardio attività anche fuori allenamento** controlla il monitoraggio esteso, attivo come impostazione iniziale. La scelta resta salvata sul dispositivo e una disattivazione esplicita viene rispettata agli avvii successivi. Inizia e Termina delimitano le sessioni del diario; il riavvio del segmento non disattiva il monitoraggio esteso. Solo il suo interruttore salva una disattivazione esplicita. Durante la carica il monitoraggio esteso viene sospeso. Nessuna sessione fittizia viene creata fuori allenamento.
+Nelle versioni attuali l’uso ordinario imposta DAYTIME_HR in AUTO e lascia all’anello la raccolta dei campioni. La precedente preferenza di monitoraggio esteso non avvia più una registrazione permanente. Inizia e Termina delimitano la registrazione cardio dedicata e le sessioni del diario; il rilevamento palestra può avviare una sessione provvisoria. Nessuna sessione fittizia viene creata fuori allenamento.
 
 Il calcolo usa segmenti limitati: dopo un’ora di tracce recenti conclude il segmento, attende l’elaborazione finale e richiede il successivo. Le eventuali pause di transizione restano vuoti. I nuovi inizi emessi dal firmware dopo una fine acquisizione vengono elaborati con identità separate. La durata della batteria, la ripresa fisica dopo rimozione e il comportamento su un’intera giornata richiedono verifiche sul dispositivo; l’opzione non garantisce misure 24 ore su 24.
 
@@ -205,3 +205,9 @@ La versione20 mostra nel riepilogo Sonno i campioni respiratori Gen3 elaborati d
 ## Alimentazione e modalità ordinaria
 
 Diario → Alimentazione offre voce, testo, stime AI da confermare e correzioni dei giorni precedenti. Pasti e report risiedono sul server; il telefono conserva soltanto bozze e invii non confermati. Metodo, obiettivi e limitazioni sono in [HOME-PULSE-ALIMENTAZIONE.md](../../docs/HOME-PULSE-ALIMENTAZIONE.md).
+
+## Grafici e SpO₂ nella versione 27
+
+Il cardio mostra un campione centrale reale per intervallo di visualizzazione, con la fascia dei minimi e massimi osservati. Toccando il grafico si leggono ora e BPM del punto selezionato. Il tratteggio distingue l’andamento fra misure ordinarie; vuoti oltre 7,5 minuti restano interrotti. Le serie dense mantengono le interruzioni oltre 8 secondi. Scale numeriche sui due lati, orari e dettagli rimangono separati dalla traccia. La riduzione riguarda il disegno: campioni e statistiche originali restano nel server. Le fasi del sonno occupano quattro righe indipendenti; selezione e durata appaiono sotto, senza sovrapporsi ai segmenti.
+
+In Impostazioni → SpO₂ il ciclo richiesto è modificabile fra 1, 5 e 15 minuti, con valore iniziale 5. La funzione resta AUTO. Per la capacità versione 3 viene inviato anche HFM duration in ore, con valore 0; i parametri LED e duty cycle restano quelli originali. Una conferma dei parametri e la modalità AUTO non provano che il firmware produca una nuova percentuale a ogni ciclo: timestamp e disponibilità dei risultati validi vanno verificati separatamente. Non viene rilanciata automaticamente la prova manuale di sei minuti.

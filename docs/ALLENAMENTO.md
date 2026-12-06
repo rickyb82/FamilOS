@@ -72,3 +72,10 @@ Gli strumenti Allenamento appartengono al gruppo **App e server MCP** in Imposta
 
 
 Le righe dei grafici hanno altezza definita e separazione propria; la dimensione intrinseca dell’SVG non può espandere gli assi sopra quelli della metrica seguente. La scala SpO₂ non supera100% quando i campioni sono entro tale limite. Le scale non modificano i valori registrati. Il grafico cardiaco breve indica esplicitamente gli ultimi cinque minuti, con data, anno, inizio/fine e orari sull’asse; se si consulta una sessione passata, lo specifica. Anche il confronto fra metriche riporta l’intero intervallo con data e ora di Roma.
+
+
+## Cardio e fasi del sonno leggibili
+
+La traccia cardiaca raggruppa i campioni per intervallo di visualizzazione: il punto centrale è una lettura reale, la fascia chiara conserva minimo e massimo osservati. Minimo e massimo complessivi restano espliciti. Le misure ordinarie usano un collegamento tratteggiato solo fino a 7,5 minuti; vuoti più lunghi, cambi di sorgente e avvisi interrompono la traccia. Per il flusso denso il limite resta 8 secondi. Nessun dato viene modificato nel database o nel CSV.
+
+La vista cardiaca ordinaria riporta le ultime due ore; la vista breve di una sessione mantiene i cinque minuti e le date del periodo selezionato. Il sonno usa righe indipendenti per Sveglio, REM, Leggero e Profondo, con dettagli esterni ai segmenti. Simboli sconosciuti mantengono le proprie posizioni e non diventano una fase nota.

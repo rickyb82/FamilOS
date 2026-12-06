@@ -32,8 +32,9 @@ function periodLabel(period: SleepPeriod) {
   return `${dateLabel(period.started_at)} · ${timeLabel(period.started_at)}–${timeLabel(period.ended_at)}`
 }
 
-function SleepPhases({ period }: { period: SleepPeriod }) {
+export function SleepPhases({ period }: { period: SleepPeriod }) {
   const [resolution, setResolution] = useState<30 | 300>(30)
+  const [selectedRun,setSelectedRun]=useState<typeof runs[number] | null>(null)
   const has30 = typeof period.phases_30_seconds === 'string' && period.phases_30_seconds.length > 0 && period.phases_30_seconds.length <= 1920
   const has5 = typeof period.phases_5_minutes === 'string' && period.phases_5_minutes.length > 0 && period.phases_5_minutes.length <= 192
   const step = resolution === 30 ? has30 ? 30 : 300 : has5 ? 300 : 30
@@ -45,12 +46,18 @@ function SleepPhases({ period }: { period: SleepPeriod }) {
       {has30 && has5 && <div className="wl-sleep-resolution" aria-label="Dettaglio delle fasi"><button onClick={() => setResolution(30)} aria-pressed={step === 30}>30 s</button><button onClick={() => setResolution(300)} aria-pressed={step === 300}>5 min</button></div>}
     </div>
     {phases ? <>
-      <div className="wl-sleep-chart"><div className="wl-sleep-chart-labels" aria-hidden="true">{STAGES.map(stage => <span key={stage.key}>{stage.label}</span>)}</div>
-        <div className="wl-sleep-chart-content"><svg viewBox="0 0 900 160" preserveAspectRatio="none" role="img" aria-label="Fasi del sonno · sequenza relativa">
-          <g className="wl-sleep-grid">{STAGES.map(stage => <path key={stage.key} d={`M0 ${20 + stage.row * 40}H900`} />)}</g>
-          {runs.map((run, index) => <rect key={index} x={run.start / total * 900} width={run.duration / total * 900} y={run.stage ? 8 + run.stage.row * 40 : 3} height={run.stage ? 24 : 154} rx={run.stage ? 2 : 0} fill={run.stage?.color || 'transparent'} className={run.stage ? 'wl-sleep-run' : 'wl-sleep-gap'}><title>{run.stage?.label || 'Dato non disponibile'} · {sleepDuration(run.start)}–{sleepDuration(run.start + run.duration)} nella sequenza</title></rect>)}
-        </svg><div className="wl-sleep-axis"><span>0 min</span><span>Tempo relativo alla sequenza</span><span>{sleepDuration(total)}</span></div></div>
+      <div className="wl-sleep-lanes" role="group" aria-label="Fasi del sonno · sequenza relativa">
+        {STAGES.map(stage => <div className="wl-sleep-lane" key={stage.key}>
+          <span className="wl-sleep-lane-label"><i style={{background:stage.color}} />{stage.label}</span>
+          <div className="wl-sleep-track">{runs.filter(run=>run.stage===stage).map(run=><button type="button" className="wl-sleep-block" key={run.start}
+            style={{left:`${run.start/total*100}%`,width:`${run.duration/total*100}%`,background:stage.color}}
+            aria-label={`${stage.label} · ${sleepDuration(run.start)}–${sleepDuration(run.start+run.duration)} nella sequenza`}
+            onClick={()=>setSelectedRun(run)} />)}</div>
+        </div>)}
+        {unknown > 0 && <div className="wl-sleep-lane"><span className="wl-sleep-lane-label">Non rilevato</span><div className="wl-sleep-track">{runs.filter(run=>!run.stage).map(run=><span key={run.start} className="wl-sleep-gap" style={{left:`${run.start/total*100}%`,width:`${run.duration/total*100}%`}} />)}</div></div>}
+        <div className="wl-sleep-lane-axis"><span>0 min</span><span>{sleepDuration(total/2)}</span><span>{sleepDuration(total)}</span></div>
       </div>
+      <p className="wl-sleep-selection" aria-live="polite">{selectedRun && runs.some(run=>run.start===selectedRun.start && run.stage===selectedRun.stage && run.duration===selectedRun.duration) ? `${selectedRun.stage?.label} · ${sleepDuration(selectedRun.start)} → ${sleepDuration(selectedRun.start+selectedRun.duration)} · durata ${sleepDuration(selectedRun.duration)}` : 'Tocca una fascia per leggere fase, posizione e durata.'}</p>
       <p className="wl-note">{phases.length} campioni da {step === 30 ? '30 secondi' : '5 minuti'} · {sleepDuration(total)} di sequenza{unknown > 0 ? ` · ${sleepDuration(unknown)} senza fase disponibile` : ''}. Il grafico mostra solo i campioni disponibili: la sua durata può differire dal tempo a letto.</p>
     </> : <p className="wl-empty-note">Le fasi di questo periodo non sono ancora disponibili. Gli orari e le durate ricevuti restano visibili.</p>}
   </section>

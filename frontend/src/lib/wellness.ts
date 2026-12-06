@@ -215,6 +215,36 @@ export function chartEnvelope(values: TimePoint[], start: number, end: number, c
   }
   return { points: selected.map(item => item.point), segments, min: sorted.length ? min : 0, max: sorted.length ? max : 1 }
 }
+/** Presentation only: an actual central sample and real min/max per time cell.
+ * Ordinary measurements may be joined with a dashed trend up to 7.5 minutes;
+ * longer gaps, source changes and warnings always remain separate. */
+export function heartTrend(values: TimePoint[], start: number, end: number, columns = 120) {
+  const sorted = values.filter(p => Number.isFinite(p.t) && Number.isFinite(p.v) && p.t >= start && p.t <= end).sort((a,b) => a.t-b.t)
+  const cells: Array<{ samples: TimePoint[]; segment: number; key: number }> = []
+  let segment = 0, previous: TimePoint | undefined
+  for (const point of sorted) {
+    const ordinary = point.source === 'oura-ordinary-history' && previous?.source === point.source
+    const gap = ordinary ? 450 : 8
+    if (previous && (point.t < previous.t || point.t-previous.t > gap || point.source !== previous.source || point.warnings?.length || previous.warnings?.length)) segment++
+    const key = Math.min(columns-1,Math.floor((point.t-start)/Math.max(1,end-start)*columns))
+    const last = cells[cells.length-1]
+    if (last && last.segment===segment && last.key===key) last.samples.push(point)
+    else cells.push({samples:[point],segment,key})
+    previous=point
+  }
+  const result = cells.map(cell => {
+    const ranked=[...cell.samples].sort((a,b)=>a.v-b.v)
+    return { point:ranked[Math.floor((ranked.length-1)/2)],low:ranked[0].v,high:ranked[ranked.length-1].v,
+      count:ranked.length,segment:cell.segment,ordinary:ranked[0].source==='oura-ordinary-history' }
+  })
+  if(result.length<=640)return result
+  const retained=new Set<number>([0,result.length-1])
+  for(let i=0;i<636;i++)retained.add(Math.floor(i*(result.length-1)/635))
+  let lowest=0,highest=0
+  for(let i=1;i<result.length;i++){if(result[i].low<result[lowest].low)lowest=i;if(result[i].high>result[highest].high)highest=i}
+  retained.add(lowest);retained.add(highest)
+  return [...retained].sort((a,b)=>a-b).map(i=>result[i])
+}
 export function analysisCsv(analysis: WellnessAnalysis): string {
   const lines = ['timestamp_utc,serie,valore,origine,modello,provvisorio,interpolato']
   const rows = (['heart_rate', 'spo2', 'temperature', 'motion', 'step_increments', 'respiratory_rate'] as const)
