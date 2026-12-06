@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { isNativeApp } from '../lib/native'
 import Brand from '../components/Brand'
+import { KidAccess } from './KidLogin'
 import { Link, useSearchParams } from 'react-router-dom'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { get, post } from '../lib/api'
@@ -34,17 +35,17 @@ function BioIcon() {
   )
 }
 
-type Step = 'start' | 'password' | 'passkey' | 'recovery' | 'emailcode' | 'totp'
+type Step = 'child' | 'start' | 'password' | 'passkey' | 'recovery' | 'emailcode' | 'totp'
 
 export default function Login() {
   const { refresh } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [step, setStep] = useState<Step>('start')
+  const [params] = useSearchParams()
+  const [step, setStep] = useState<Step>(()=>params.get('access')==='child'?'child':'start')
   const [methods, setMethods] = useState<{ passkey: boolean; totp: boolean }>({ passkey: true, totp: false })
   const [code, setCode] = useState('')
   const [features, setFeatures] = useState<{ email: boolean; email_mfa: boolean; google: boolean; passkeys?: boolean; app_name?: string } | null>(null)
-  const [params] = useSearchParams()
   const GOOGLE_ERRORS: Record<string, string> = {
     google_non_configurato: "L'accesso con Google non è configurato.",
     google_annullato: 'Accesso con Google annullato.',
@@ -66,7 +67,7 @@ export default function Login() {
   // App installata sul telefono e gia' entrata con la passkey: propone subito Face ID / impronta
   const [autoTried, setAutoTried] = useState(false)
   useEffect(() => {
-    if (autoTried || !features || !passkeys) return
+    if (autoTried || !features || !passkeys || step==='child') return
     setAutoTried(true)
     let remembered = false
     try { remembered = localStorage.getItem(PASSKEY_HINT) === '1' } catch { /* storage non disponibile */ }
@@ -198,6 +199,12 @@ export default function Login() {
       </div>
 
       <div className="login-sheet">
+        <div className="login-audience" role="group" aria-label="Tipo di accesso">
+          <button type="button" className="login-secondary" aria-pressed={step!=='child'} disabled={busy} onClick={()=>{setErr('');setStep(passkeys?'start':'password')}}>Adulti</button>
+          <button type="button" className="login-secondary" aria-pressed={step==='child'} disabled={busy} onClick={()=>{setErr('');setPassword('');setStep('child')}}>Bambini</button>
+        </div>
+        {step==='child'&&<KidAccess onParents={()=>setStep(passkeys?'start':'password')} />}
+
         {step === 'start' && (
           <div className="login-stack">
             <button className="login-primary" onClick={() => passkeyLogin()} disabled={busy}>

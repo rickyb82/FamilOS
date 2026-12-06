@@ -1,0 +1,236 @@
+# Frasi italiane di wordcraft che l'app non trova nel catalogo che scarica (vedi fetch-i18n.sh --extra): alla build si
+# aggiungono a quel catalogo solo quelle che gli mancano. Formato: contesto TAB testo inglese TAB traduzione.
+# Questo file si rigenera quando cambia craft-i18n.rev nel repository dell'app: le righe che l'originale ha gia' spariscono da qui.
+#
+# Gia' nell'originale (storytold/craft-i18n, ramo main), ma non ancora al commit che l'app usa.
+	Arrange All	Disponi tutto
+	No other WordCraft windows are open.	Nessun'altra finestra di WordCraft è aperta.
+	only the desktop app has several windows	solo l'app desktop ha più finestre
+	Switch Windows	Cambia finestra
+	Switch\nWindows	Cambia\nfinestra
+	Synchronous Scrolling	Scorrimento sincrono
+	turn on View Side by Side first	attiva prima Visualizza affiancate
+	View Side by Side	Visualizza affiancate
+#
+# Proposte a storytold/craft-i18n da altri e non ancora unite (richiesta 30): qui cosi' come sono.
+	accent	accento
+	auto	auto
+	Axis	Asse
+	Axis Labels	Etichette degli assi
+	Axis line	Linea dell'asse
+	Axis Titles	Titoli degli assi
+	Current Selection	Selezione corrente
+	Data labels	Etichette dati
+	Format Axis	Formatta l'asse
+	Format Axis…	Formatta l'asse…
+	Format Selection	Formatta la selezione
+	Format Series	Formatta la serie
+	Format Series…	Formatta la serie…
+	linked	collegato
+	Major gridlines	Linee griglia principali
+	Markers	Marcatori
+	Maximum:	Massimo:
+	Minimum:	Minimo:
+	Number format:	Formato numero:
+	Series	Serie
+	Smooth lines	Linee smussate
+	Tick labels	Etichette delle graduazioni
+	Width (pt):	Larghezza (pt):
+	“{text}” isn't a colour (RRGGBB).	“{text}” non è un colore (RRGGBB).
+	“{text}” isn't a number.	“{text}” non è un numero.
+	“{text}” isn't a width in points.	“{text}” non è una larghezza in punti.
+#
+# Proposte a storytold/craft-i18n da altri e non ancora unite (richiesta 267): qui cosi' come sono.
+	Add to AutoCorrect	Aggiungi a Correzione automatica
+	AutoCorrect Options…	Opzioni di correzione automatica…
+	Booklets: duplex on the short edge. Blank pages are added at the end.	Opuscoli: fronte-retro sul lato corto. Le pagine vuote vengono aggiunte alla fine.
+	Cancel printing	Annulla stampa
+	Cancellation could not be confirmed here. The printer driver may still be processing the job. If it appears in the system's print queue, cancel it there.	Non è stato possibile confermare l'annullamento da qui. Il driver della stampante potrebbe ancora elaborare il lavoro. Se compare nella coda di stampa del sistema, annullalo lì.
+	Change to:	Cambia in:
+	Change…	Cambia…
+	Clear all	Cancella tutto
+	Column Edge	Bordo colonna
+	Could not save the preferences: {error}	Impossibile salvare le preferenze: {error}
+	Couldn't get the list of languages: {error}	Impossibile ottenere l'elenco delle lingue: {error}
+	Couldn't install: {error}	Impossibile installare: {error}
+	Couldn't remove: {error}	Impossibile rimuovere: {error}
+	Couldn't turn on downloading: {error}	Impossibile attivare il download: {error}
+	Default format saved.	Formato predefinito salvato.
+	Display server:	Server grafico:
+	Get the list of languages again	Ottieni di nuovo l'elenco delle lingue
+	Getting the list of languages…	Recupero dell'elenco delle lingue…
+	Hidden text is not shown unless you display it.	Il testo nascosto non viene mostrato a meno che tu non lo visualizzi.
+	Install	Installa
+	Install ({size})	Installa ({size})
+	Installed	Installato
+	Installing turns on downloading of fonts and Language packs from GitHub.	L'installazione attiva il download di caratteri e pacchetti lingua da GitHub.
+	Installing… {percent}%	Installazione… {percent}%
+	Inverse	Inverso
+	Language data	Dati linguistici
+	Language packs aren't available in the browser.	I pacchetti lingua non sono disponibili nel browser.
+	Language packs come from a test source: {source}	I pacchetti lingua provengono da una fonte di prova: {source}
+	Language packs need the font store folder, and there is none on this computer.	I pacchetti lingua richiedono la cartella dell'archivio caratteri, che su questo computer non c'è.
+	Licence: {licence}. Source: {source}	Licenza: {licence}. Fonte: {source}
+	Macro name:	Nome macro:
+	More options	Altre opzioni
+	Next sheet	Foglio successivo
+	Not in Dictionary	Non nel dizionario
+	Not installed — shown as	Non installato — mostrato come
+	Only you can turn on downloading: click the button yourself. Agents can install once it is on.	Solo tu puoi attivare il download: fai clic tu sul pulsante. Gli agenti possono installare dopo che è attivo.
+	Pages per sheet	Pagine per foglio
+	Previous sheet	Foglio precedente
+	Printing cancelled. Nothing was sent to the printer.	Stampa annullata. Non è stato inviato nulla alla stampante.
+	Record…	Registra…
+	Remove from list	Rimuovi dall'elenco
+	Removed {count} documents from the recent list	{count} documenti rimossi dall'elenco dei recenti
+	Removed {name} from the recent list	{name} rimosso dall'elenco dei recenti
+	Repeated word	Parola ripetuta
+	Run	Esegui
+	Screen only. Document backgrounds, printing and exports keep their colours. Dark page and explicit Read Mode colours take precedence.	Solo sullo schermo. Gli sfondi del documento, la stampa e le esportazioni mantengono i loro colori. La pagina scura e i colori impostati per la Modalità di lettura hanno la precedenza.
+	Screen paper color:	Colore carta sullo schermo:
+	Set the colors in the Text Pane to use custom colors.	Imposta i colori nel Riquadro di testo per usare colori personalizzati.
+	Shape color	Colore forma
+	Sheet {page} of {pages}	Foglio {page} di {pages}
+	Shown in substitute fonts. Click for details.	Mostrato con caratteri sostitutivi. Fai clic per i dettagli.
+	Status bar count:	Conteggio nella barra di stato:
+	Stop Recording	Interrompi registrazione
+	Style Color	Colore stile
+	Suggestions	Suggerimenti
+	The document or selection changed. Check again to continue.	Il documento o la selezione sono cambiati. Controlla di nuovo per continuare.
+	The spelling and hyphenation data WordCraft uses, and their licences.	I dati di ortografia e sillabazione usati da WordCraft e le loro licenze.
+	There are no macros yet. Record one to add it here.	Non ci sono ancora macro. Registrane una per aggiungerla qui.
+	Type a size in any unit, such as 3 cm or 300 px.	Digita una dimensione in qualsiasi unità, per esempio 3 cm o 300 px.
+	Update automatically	Aggiorna automaticamente
+	Updates are off in this window: WordCraft was started with another program's AppImage settings. Start WordCraft from its own menu entry to update it.	Gli aggiornamenti sono disattivati in questa finestra: WordCraft è stato avviato con le impostazioni AppImage di un altro programma. Avvia WordCraft dalla sua voce di menu per aggiornarlo.
+	{chars} characters	{chars} caratteri
+	{chars} characters (no spaces)	{chars} caratteri (spazi esclusi)
+	{font} isn't installed on this computer, so its text is shown in {shown}. Line breaks and page count can differ from where the document was made. If you have the font file, add it with Add Font… at the end of this list.	Il carattere {font} non è installato su questo computer, quindi il suo testo viene mostrato con {shown}. Le interruzioni di riga e il numero di pagine possono essere diversi rispetto a dove è stato creato il documento. Se hai il file del carattere, aggiungilo con Aggiungi carattere… alla fine di questo elenco.
+	{language} proofing isn't installed.	Gli strumenti di correzione per {language} non sono installati.
+	{n} KB	{n} KB
+	{n} MB	{n} MB
+	{paper}   {width} × {height}	{paper}   {width} × {height}
+	{selected} of {chars} characters	{selected} di {chars} caratteri
+	{selected} of {chars} characters (no spaces)	{selected} di {chars} caratteri (spazi esclusi)
+#
+# Scritte per EmilyOS dal significato dell'inglese e proposte a storytold/craft-i18n.
+	+Bin	+Bin
+	+LOC	+LOC
+	a shape inside a drawing canvas is placed by the canvas	una forma dentro un'area di disegno è posizionata dall'area stessa
+	Accept All Changes and Stop Tracking	Accetta tutte le modifiche e disattiva le revisioni
+	Accept and Move to Next	Accetta e passa alla successiva
+	Add Blank Paragraphs Between	Aggiungi paragrafi vuoti tra i paragrafi
+	Applies the next time WordCraft starts.	Ha effetto al prossimo avvio di WordCraft.
+	Apply to the whole document	Applica all'intero documento
+	Automatically as you type	Automaticamente durante la digitazione
+	Bright Green	Verde brillante
+	Bullet character	Simbolo del punto elenco
+	by {developer}	di {developer}
+	Check Again	Controlla di nuovo
+	Check for\nUpdates…	Verifica\naggiornamenti…
+	Close Document	Chiudi documento
+	Convert Indents to Spaces	Converti rientri in spazi
+	Convert Line Breaks to Paragraphs	Converti interruzioni di riga in paragrafi
+	Convert Spaces to Indentation	Converti spazi in rientri
+	Custom Document Properties	Proprietà personalizzate del documento
+	Dark Blue	Blu scuro
+	Dark Red	Rosso scuro
+	Dark Yellow	Giallo scuro
+	Define New Bullet…	Definisci nuovo punto elenco…
+	Delete Blank Paragraphs	Elimina paragrafi vuoti
+	Delete Blank Paragraphs in the Whole Document	Elimina paragrafi vuoti in tutto il documento
+	Delete Previous Sentence	Elimina frase precedente
+	Discard recovery copy	Elimina copia di recupero
+	Document background	Sfondo del documento
+	Don't show this again	Non mostrare più
+	Download from {publisher}	Scarica da {publisher}
+	Download the font. If it comes as a .zip file, unpack it.	Scarica il carattere. Se è compresso in un file .zip, estrailo.
+	East	Est
+	Emphasis Mark	Segno di enfasi
+	First capital	Prima lettera maiuscola
+	Fit One Page	Adatta a una pagina
+	Fit\nOne Page	Adatta a\nuna pagina
+	Flat OpenDocument Text (*.fodt)	Testo OpenDocument flat (*.fodt)
+	Fonts come with licence terms. Read the publisher's terms on the download page: following them is up to you.	I caratteri sono soggetti a condizioni di licenza. Leggi le condizioni dell'editore nella pagina di download: rispettarle spetta a te.
+	Get the Missing Fonts	Ottieni i caratteri mancanti
+	Get the Missing Fonts…	Ottieni i caratteri mancanti…
+	Grammar	Grammatica
+	Gray-25%	Grigio 25%
+	Gray-50%	Grigio 50%
+	Ignore Once	Ignora una volta
+	Indent Leading Spaces	Converti spazi iniziali in rientri
+	Indents to Leading Spaces	Converti rientri in spazi iniziali
+	Insert Blank Paragraphs Between	Inserisci paragrafi vuoti tra i paragrafi
+	Install Language Pack	Installa pacchetto lingua
+	Item Color	Colore elemento
+	Its licence limits who may use it: read the terms first.	La licenza limita chi può usarlo: leggi prima le condizioni.
+	Join Lines	Unisci righe
+	Language Packs	Pacchetti lingua
+	Language packs aren't available in the browser	I pacchetti lingua non sono disponibili nel browser
+	Linux display server	Server grafico di Linux
+	Lowercase	Tutto minuscolo
+	Mark the whole document as:	Contrassegna l'intero documento come:
+	Markdown	Markdown
+	Markdown Source	Sorgente Markdown
+	Markdown Source takes up to 2 MB of text	La visualizzazione Sorgente Markdown accetta al massimo 2 MB di testo
+	Markdown Source Text	Testo sorgente Markdown
+	Missing Fonts	Caratteri mancanti
+	Mouse wheel scroll speed:	Velocità di scorrimento della rotellina del mouse:
+	None of the fonts this document is missing can be downloaded free of charge from their publisher.	Nessuno dei caratteri mancanti in questo documento può essere scaricato gratuitamente dal rispettivo editore.
+	not in a protected document	non disponibile in un documento protetto
+	not in Read Mode	non disponibile in Modalità di lettura
+	not with tracked changes	non disponibile con le revisioni
+	Nothing to redo	Niente da ripristinare
+	Nothing to undo	Niente da annullare
+	On X11, the touchpad follows the mouse wheel speed.	Su X11 il touchpad segue la velocità della rotellina del mouse.
+	only floating connectors in the body text can be glued	solo i connettori mobili nel corpo del documento si possono agganciare
+	only for Markdown (.md) files	solo per i file Markdown (.md)
+	only in Markdown Source	solo nella visualizzazione Sorgente Markdown
+spacing	Open	Ampio
+	OpenDocument Text Template (*.ott)	Modello di testo OpenDocument (*.ott)
+	Or install it for every app: copy the font files to the .local/share/fonts folder in your home folder, then restart WordCraft.	Oppure installalo per tutte le app: copia i file del carattere nella cartella .local/share/fonts della tua cartella home, poi riavvia WordCraft.
+	Or install it for every app: double-click each font file and choose Install in Font Book, then restart WordCraft.	Oppure installalo per tutte le app: fai doppio clic su ogni file del carattere e scegli Installa in Font Book, poi riavvia WordCraft.
+	Or install it for every app: select the font files, right-click and choose Install, then restart WordCraft.	Oppure installalo per tutte le app: seleziona i file del carattere, fai clic destro e scegli Installa, poi riavvia WordCraft.
+	Paragraph Tools	Strumenti paragrafo
+	Paragraph\nTools	Strumenti\nparagrafo
+	Pick the font files:	Scegli i file del carattere:
+	Reject All Changes and Stop Tracking	Rifiuta tutte le modifiche e disattiva le revisioni
+	Reject and Move to Next	Rifiuta e passa alla successiva
+	Remove Extra Spaces	Rimuovi spazi in eccesso
+	Remove Extra Spaces in the Whole Document	Rimuovi spazi in eccesso in tutto il documento
+	Remove Language Pack	Rimuovi pacchetto lingua
+	Remove Leading Spaces	Rimuovi spazi iniziali
+	Remove Leading Spaces in the Whole Document	Rimuovi spazi iniziali in tutto il documento
+	Remove Line Breaks	Rimuovi interruzioni di riga
+	Saved. Edits in the formatted view meant writing the Markdown out again, so its own layout wasn't kept.	Salvato. Per le modifiche nella visualizzazione formattata è stato necessario riscrivere il Markdown, quindi la sua disposizione originale non è stata mantenuta.
+	Scale Font Sizes	Scala le dimensioni dei caratteri
+	Screen Paper Color	Colore carta sullo schermo
+	Scrolling	Scorrimento
+	Select Canvas Member	Seleziona elemento dell'area di disegno
+	Separate Paragraphs	Separa paragrafi
+	Separate text with	Separa il testo con
+	Shown as {fonts} · {publisher}	Mostrato con {fonts} · {publisher}
+	Slow	Lenta
+	Soft gray	Grigio tenue
+	Soft green	Verde tenue
+	Split Lines into Paragraphs	Dividi righe in paragrafi
+	Status bar	Barra di stato
+	Strict Export Report	Report di esportazione rigorosa
+	Styles Pane Position	Posizione riquadro Stili
+	Symbol…	Simbolo…
+	Teal	Verde petrolio
+	Tell me when a document's missing fonts can be downloaded	Avvisami quando i caratteri mancanti di un documento si possono scaricare
+	Text in a missing font is shown in another font, so it may not look as it was written. The downloads are free of charge.	Il testo in un carattere mancante viene mostrato con un altro carattere, quindi può apparire diverso da come è stato scritto. I download sono gratuiti.
+	Then add it to WordCraft	Poi aggiungilo a WordCraft
+	This document has content Markdown can't hold. Changing the text here removes it; one Undo afterwards brings it back.	Questo documento contiene elementi che Markdown non può conservare. Se modifichi il testo qui, vengono rimossi; un solo Annulla subito dopo li ripristina.
+	Title case	Iniziali maiuscole
+	Touchpad scroll speed:	Velocità di scorrimento del touchpad:
+	Turquoise	Turchese
+	Uppercase	Tutto maiuscolo
+	Warm cream	Crema
+	You can also right-click the count in the status bar to change it.	Puoi anche fare clic destro sul conteggio nella barra di stato per cambiarlo.
+@plural	{n} font not installed|{n} fonts not installed	{n} carattere non installato|{n} caratteri non installati
+@plural	{n} missing font can be downloaded|{n} missing fonts can be downloaded	{n} carattere mancante scaricabile|{n} caratteri mancanti scaricabili
+	ΔLOC	ΔLOC
+@plural	…and {n} more|…and {n} more	…e {n} altro|…e altri {n}
+	−LOC	−LOC
+	✓ Automatic	✓ Automatico

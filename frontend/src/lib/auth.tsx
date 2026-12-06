@@ -33,11 +33,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const lock = () => setMe(current => current ? { ...current, session_locked: true } : current)
-    const sync = (event: StorageEvent) => { if (event.key === 'familos:session') window.location.reload() }
+    const sync = (event: StorageEvent) => { if (event.key === 'familos:session') void refresh() }
     window.addEventListener('storage',sync)
     window.addEventListener('familos:locked', lock)
     return () => { window.removeEventListener('familos:locked', lock); window.removeEventListener('storage',sync) }
-  }, [])
+  }, [refresh])
 
   const logout = useCallback(async () => {
     try {

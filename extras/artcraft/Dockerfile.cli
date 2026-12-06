@@ -18,8 +18,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends git pkg-config 
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY --from=craft_src . /src
-RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry \
+COPY fetch-i18n.sh /usr/local/bin/fetch-i18n
+RUN sh /usr/local/bin/fetch-i18n /src /craft-i18n
+RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry-cli-${APP} \
     --mount=type=cache,target=/src/target,id=target-cli-${APP} \
+    if [ -d /craft-i18n/locales ]; then export CRAFT_I18N_DIR=/craft-i18n CRAFT_I18N_REQUIRED=1 CRAFT_PROOF_EMBED=de,pl,pt,it,ru; fi; \
     cargo build --release -p ${APP}-cli && cp target/release/${APP}-cli /usr/local/bin/${APP}-cli
 
 FROM debian:bookworm-slim

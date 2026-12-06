@@ -72,6 +72,7 @@ export default function Editor() {
   const [dirty, setDirty] = useState(false)
   const [saved, setSaved] = useState('')
   const frame = useRef<HTMLIFrameElement>(null)
+  const saveQueue=useRef<Promise<void>>(Promise.resolve())
   async function markSaved() {
     if (!isNew || promoted.current) return
     try {
@@ -89,7 +90,7 @@ export default function Editor() {
   // PdfCraft parla con la pagina che lo incornicia via postMessage (host=parent): riceviamo i salvataggi e li
   // scriviamo sul server, come fanno WordCraft/GridCraft con ?save=.
   useEffect(() => {
-    const onMsg = async (ev: MessageEvent) => {
+    const handleMessage = async (ev: MessageEvent) => {
       if (ev.origin !== window.location.origin || ev.source !== frame.current?.contentWindow) return
       const d = ev.data || {}
       // WordCraft/GridCraft (patch FamilAI): esito di ogni salvataggio verso il server
@@ -151,14 +152,25 @@ export default function Editor() {
           setDirty(false)
           setSaved(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
           setErr('')
+          if(typeof d.id==='string')frame.current?.contentWindow?.postMessage({type:app+':saved',id:d.id},window.location.origin)
         } catch (e: any) {
           setErr(`Salvataggio non riuscito: ${e.message}`)
         }
       }
     }
+    const onMsg=(ev:MessageEvent)=>{
+      if(ev.origin!==window.location.origin||ev.source!==frame.current?.contentWindow)return
+      saveQueue.current=saveQueue.current.catch(()=>{}).then(()=>handleMessage(ev))
+    }
     window.addEventListener('message', onMsg)
     return () => window.removeEventListener('message', onMsg)
   }, [app, canWrite, fileId, name, params, isNew])
+
+  useLiveEvents(event=>{
+    if(event.kind!=='files'||event.reason!=='assistant_changed'||event.file_id!==fileId)return
+    if(dirty){setErr('Emily ha aggiornato il documento sul server. Conserva o esporta le modifiche prima di ricaricare.');return}
+    get<FileOut>(`/files/${fileId}/metadata`).then(updated=>{revision.current=updated.sha256||revision.current;setFile(updated);setReloadKey(k=>k+1)}).catch(()=>setErr('Il documento è stato aggiornato: riaprilo per caricare la nuova versione.'))
+  })
 
   const src = useMemo(() => {
     if (!fileId) return ''

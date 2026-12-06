@@ -17,6 +17,7 @@ THINK_OPEN, THINK_CLOSE = "<think>", "</think>"
 
 
 class OpenAICompatProvider(OpenAIProvider):
+    max_tools_per_request = 128
     id = "custom"
     label = "Compatibile OpenAI"
     fallback_models: list[str] = []

@@ -53,6 +53,7 @@ class Connection:
     stop: asyncio.Event = field(default_factory=asyncio.Event)
     ready: asyncio.Event = field(default_factory=asyncio.Event)
     session: object | None = None
+    call_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     tools: list[dict] = field(default_factory=list)
     error: str = ""
     connected: bool = False
@@ -240,6 +241,10 @@ def _describe(e: BaseException) -> str:
 class MCPManager:
     def __init__(self):
         self._open: dict[tuple[str, str], str] = {}   # (server, conversazione) -> file aperto con i tool MCP
+        self._supervisors: dict[str, asyncio.Task] = {}
+        self.editor_conns: dict[tuple[str,str,str], Connection] = {}
+        self._editor_lock = asyncio.Lock()
+        self._connection_locks: dict[str,asyncio.Lock] = {}
         self.conns: dict[str, Connection] = {}
         self.user_conns: dict[tuple[str, str], Connection] = {}   # (server, utente) -> sessione per utente (MailCraft)
 
@@ -279,15 +284,31 @@ class MCPManager:
                         _ac_reg(app)   # CLI via HTTP (IdeaCraft): nessuna sessione MCP, il tool c'e' se l'host e' configurato
                     continue
                 if host_for(app) and not any(r.name == app for r in rows):
-                    asyncio.create_task(self.connect(ServerConfig(
-                        name=app, type="stdio", command="socat", args=["-", f"TCP:{host_for(app)}"],
-                        min_role="adult", enabled=True)))
+                    self._supervisors[app]=asyncio.create_task(self._supervise_editor(app,host_for(app)))
             # MailCraft: una sessione MCP per utente. La connessione principale (token di un utente di servizio) serve solo
             # a elencare i tool; ogni chiamata vera passa dalla sessione dell'utente (user_connection).
             for name, mcp_host in (("mailcraft", settings.mailcraft_mcp_host),):
                 svc = _per_user_service(name)
                 if svc and svc.enabled() and mcp_host and not any(r.name == name for r in rows):
                     asyncio.create_task(self._connect_per_user(name, mcp_host))
+
+    async def _supervise_editor(self, app: str, host: str) -> None:
+        """Reconnect the existing editor after container restarts or a failed startup."""
+        delay=10
+        cfg=ServerConfig(name=app,type='stdio',command='socat',args=['-','TCP:'+host],min_role='adult',enabled=True)
+        while True:
+            conn=self.conns.get(app)
+            if conn and conn.connected and conn.session:
+                try:await asyncio.wait_for(conn.session.send_ping(),timeout=10)
+                except Exception:
+                    await self.disconnect(app,keep_entry=True)
+                    conn=self.conns.get(app)
+            if not conn or not conn.connected:
+                try:await self.connect(cfg)
+                except Exception as exc:log.warning('MCP %s: %s',app,_describe(exc))
+                conn=self.conns.get(app)
+                delay=10 if conn and conn.connected else min(delay*2,60)
+            await asyncio.sleep(delay)
 
     async def _connect_per_user(self, name: str, mcp_host: str) -> None:
         svc = _per_user_service(name)
@@ -309,6 +330,11 @@ class MCPManager:
         await self.connect(cfg)
 
     async def stop(self) -> None:
+        tasks=list(self._supervisors.values());self._supervisors.clear()
+        for task in tasks:task.cancel()
+        await asyncio.gather(*tasks,return_exceptions=True)
+        for conn in list(self.editor_conns.values()):await self._close(conn)
+        self.editor_conns.clear()
         for name in list(self.conns):
             await self.disconnect(name)
 
@@ -392,6 +418,36 @@ class MCPManager:
 
     # ---------------- connessione / disconnessione a caldo ----------------
     async def connect(self, cfg: ServerConfig) -> Connection:
+        async with self._connection_locks.setdefault(cfg.name,asyncio.Lock()):
+            return await self._connect_once(cfg)
+
+    async def editor_connection(self, server: str, ctx: ToolContext) -> Connection:
+        """One editor process per member and conversation, so documents never share mutable state."""
+        base=self.conns.get(server)
+        if not base or not base.connected:raise RuntimeError(f'{server}: collegamento non disponibile')
+        if ROLE_RANK.get(ctx.user.role,0)<MIN_ROLE_RANK.get(base.cfg.min_role,1):raise RuntimeError('Non hai il permesso di usare questo editor')
+        if not ctx.conversation_id:raise RuntimeError('Serve una conversazione per aprire un editor')
+        key=(server,ctx.user.id,ctx.conversation_id)
+        async with self._editor_lock:
+            conn=self.editor_conns.get(key)
+            if conn and conn.connected and conn.session:
+                conn.last_used=time.time();return conn
+            if conn:await self._close(conn)
+            # Never reap an editor merely because its chat is idle: it may hold unsaved work.
+            if len(self.editor_conns)>=32:raise RuntimeError('Troppi editor aperti: riprova dopo la chiusura delle sessioni inattive')
+            conn=Connection(cfg=base.cfg,user_id=ctx.user.id)
+            self.editor_conns[key]=conn
+            conn.task=asyncio.create_task(self._run(conn),name='mcp-editor-'+server)
+            try:await asyncio.wait_for(conn.ready.wait(),timeout=CONNECT_TIMEOUT)
+            except BaseException:
+                await self._close(conn);self.editor_conns.pop(key,None)
+                raise
+            if not conn.connected or not conn.session:
+                await self._close(conn);self.editor_conns.pop(key,None)
+                raise RuntimeError(f'{server}: sessione editor non disponibile ({conn.error})')
+            return conn
+
+    async def _connect_once(self, cfg: ServerConfig) -> Connection:
         if cfg.name in self.conns:
             await self.disconnect(cfg.name)
         conn = Connection(cfg=cfg)
@@ -482,8 +538,7 @@ class MCPManager:
                     _ac_unregister(cfg.name)
 
     def _make_caller(self, server: str, tool: str):
-        async def call(args: dict, ctx: ToolContext) -> ToolResult:
-            conn = self.conns.get(server)
+        async def run(args: dict, ctx: ToolContext, conn: Connection | None) -> ToolResult:
             if not conn or not conn.connected or not conn.session:
                 return ToolResult(f"Server MCP {server} non connesso", is_error=True)
             if ROLE_RANK.get(ctx.user.role, 0) < MIN_ROLE_RANK.get(conn.cfg.min_role, 1):
@@ -556,6 +611,13 @@ class MCPManager:
                     except Exception as e:  # il salvataggio automatico non deve far fallire la modifica
                         log.warning("MCP %s: salvataggio automatico di %s fallito: %s", server, self._open.get(key), e)
             return ToolResult("\n".join(parts) or "(vuoto)", is_error=bool(_attr(res, "isError", "is_error", default=False)), artifacts=artifacts or None)
+        async def call(args: dict,ctx: ToolContext) -> ToolResult:
+            from .artcraft import APPS
+            if server in APPS:
+                try:conn=await self.editor_connection(server,ctx)
+                except Exception as exc:return ToolResult(str(exc),is_error=True)
+                async with conn.call_lock:return await run(args,ctx,conn)
+            return await run(args,ctx,self.conns.get(server))
         return call
 
     async def _collect(self, res, ctx: ToolContext) -> tuple[list[str], list[dict]]:
@@ -583,9 +645,9 @@ class MCPManager:
                 parts.append(f"[{ctype or 'contenuto'} non testuale]")
         return parts, artifacts
 
-    async def call(self, server: str, tool: str, args: dict, timeout: int = 180):
+    async def call(self, server: str, tool: str, args: dict, timeout: int = 180, *, ctx: ToolContext | None = None):
         """Chiamata diretta a un tool MCP dal codice (usata dai tool nativi che orchestrano WordCraft)."""
-        conn = self.conns.get(server)
+        conn = await self.editor_connection(server,ctx) if ctx else self.conns.get(server)
         if not conn or not conn.connected or not conn.session:
             raise RuntimeError(f"server MCP {server} non connesso")
         res = await asyncio.wait_for(conn.session.call_tool(tool, arguments=args), timeout=timeout)
@@ -594,9 +656,9 @@ class MCPManager:
             raise RuntimeError(text[:500] or f"{tool} fallito")
         return text
 
-    async def call_raw(self, server: str, tool: str, args: dict, timeout: int = 180):
+    async def call_raw(self, server: str, tool: str, args: dict, timeout: int = 180, *, ctx: ToolContext | None = None):
         """Come call() ma restituisce il risultato MCP grezzo (per contenuti non testuali, es. immagini)."""
-        conn = self.conns.get(server)
+        conn = await self.editor_connection(server,ctx) if ctx else self.conns.get(server)
         if not conn or not conn.connected or not conn.session:
             raise RuntimeError(f"server MCP {server} non connesso")
         res = await asyncio.wait_for(conn.session.call_tool(tool, arguments=args), timeout=timeout)

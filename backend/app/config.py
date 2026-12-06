@@ -6,6 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    tool_mode: str = "lazy_local"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # Identita' personalizzabile della distribuzione

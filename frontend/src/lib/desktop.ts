@@ -58,7 +58,7 @@ export function windowAppId(path: string): string {
 }
 
 export type DesktopWindow = { id: string; path: string; x: number; y: number; width: number; height: number;
-  minimized: boolean; mode: WindowMode }
+  minimized: boolean; mode: WindowMode; mountOrder?:number }
 
 export function restoreWindows(key: string): DesktopWindow[] {
   try {
@@ -72,3 +72,8 @@ export function restoreWindows(key: string): DesktopWindow[] {
       .slice(-12)
   } catch { return [] }
 }
+
+export const WindowBarSlot = createContext<HTMLElement|null>(null)
+export const useWindowBarSlot = () => useContext(WindowBarSlot)
+export const appTitle = (app:AppEntry,_me?:Me|null) => app.title
+export const launchPath = (app:AppEntry) => app.path

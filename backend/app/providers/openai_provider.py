@@ -7,6 +7,7 @@ from .base import PROGRESS_STEP, BaseProvider, ProviderEvent, ToolSpec, truncate
 
 
 class OpenAIProvider(BaseProvider):
+    max_tools_per_request = 128
     id = "openai"
     label = "ChatGPT (OpenAI)"
 

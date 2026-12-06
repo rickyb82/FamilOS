@@ -7,7 +7,7 @@ export default function ThemeSettings(){
  const {me,refresh}=useAuth()
  const {refresh:refreshBrand,personalWallpaper}=useBranding()
  const [wallpaper,setWallpaper]=useState<File|null>(null)
- const [value,setValue]=useState<Appearance>({...DEFAULT_APPEARANCE,...me?.prefs?.appearance})
+ const [value,setValue]=useState<Appearance>({...DEFAULT_APPEARANCE,...me?.prefs?.appearance,lock_after_minutes:0})
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('')
  async function save(){setBusy(true);setError('');try{await put('/auth/prefs',{appearance:value});await refresh();setMessage('Tema salvato sul tuo profilo.')}catch(e:any){setError(e.message)}finally{setBusy(false)}}
  return <section className="card stack"><h2>Colori e desktop</h2><p className="muted">Le tue preferenze ti seguono sui dispositivi con cui accedi a FamilOS.</p>
@@ -20,7 +20,8 @@ export default function ThemeSettings(){
  <label>Immagine di sfondo personale<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setWallpaper(e.target.files?.[0]||null)}/></label>
  <small className="muted">PNG, JPEG o WebP, fino a 8 MB. Verrà usata sul desktop e sulla schermata di blocco.</small>
  <button className="ghost" disabled={busy||!wallpaper} onClick={async()=>{setBusy(true);setError('');try{const data=new FormData();data.set('image',wallpaper!);await api('/branding/profile/wallpaper',{method:'POST',body:data});const next={...value,wallpaper:'custom' as const};await put('/auth/prefs',{appearance:next});setValue(next);await refreshBrand();await refresh();setWallpaper(null);setMessage('Sfondo personale aggiornato.')}catch(e:any){setError(e.message)}finally{setBusy(false)}}}>Carica e usa questo sfondo</button>
- <label>Blocco automatico<select value={value.lock_after_minutes} onChange={e=>setValue({...value,lock_after_minutes:Number(e.target.value) as Appearance['lock_after_minutes']})}><option value={0}>Solo manuale</option><option value={1}>Dopo 1 minuto</option><option value={5}>Dopo 5 minuti</option><option value={15}>Dopo 15 minuti</option><option value={30}>Dopo 30 minuti</option></select></label>
+ <label>Posizione del dock<select value={value.dock} onChange={e=>setValue({...value,dock:e.target.value as Appearance['dock']})}><option value="bottom">In basso</option><option value="left">A sinistra</option><option value="right">A destra</option></select></label>
+ <p className="muted">Il blocco dello schermo è solo manuale, dal pulsante nella barra.</p>
  {error&&<p className="error" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
  <button disabled={busy} onClick={save}>Salva tema</button></section>
 }

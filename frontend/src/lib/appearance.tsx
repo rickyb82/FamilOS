@@ -1,8 +1,9 @@
 import { useBranding } from './branding'
 import { useEffect } from 'react'
 import { useAuth } from './auth'
-export type Appearance = { theme:'system'|'light'|'dark'; accent:'lavender'|'blue'|'green'|'rose'|'amber'; desktop_style:'aurora'|'oceano'|'tramonto'; effects:'full'|'reduced'|'off'; wallpaper:'aurora'|'oceano'|'tramonto'|'soft'|'ocean'|'forest'|'sunset'|'midnight'|'custom'; lock_after_minutes:0|1|5|15|30 }
-export const DEFAULT_APPEARANCE:Appearance={theme:'system',accent:'lavender',desktop_style:'aurora',effects:'full',wallpaper:'aurora',lock_after_minutes:5}
+export type Appearance = { dock:'bottom'|'left'|'right'; theme:'system'|'light'|'dark'; accent:'lavender'|'blue'|'green'|'rose'|'amber'; desktop_style:'aurora'|'oceano'|'tramonto'; effects:'full'|'reduced'|'off'; wallpaper:'aurora'|'oceano'|'tramonto'|'soft'|'ocean'|'forest'|'sunset'|'midnight'|'custom'; lock_after_minutes:0|1|5|15|30 }
+export const DEFAULT_APPEARANCE:Appearance={dock:'bottom',theme:'system',accent:'lavender',desktop_style:'aurora',effects:'full',wallpaper:'aurora',lock_after_minutes:0}
+export function appearanceOf(me:{prefs?:{appearance?:Partial<Appearance>}}|null|undefined):Appearance{return {...DEFAULT_APPEARANCE,...me?.prefs?.appearance,lock_after_minutes:0}}
 const colors={lavender:['#8064a1','#e9e0f3'],blue:['#3576b5','#dcebf9'],green:['#348571','#dbefe7'],rose:['#b65d86','#f5e0ea'],amber:['#a97927','#f4e9cc']}
 export const DESKTOP_STYLES = [
  {id:'aurora',name:'Aurora',description:'Luce viola e riflessi di seta',accent:'lavender'},
@@ -28,6 +29,7 @@ export function AppearanceEffects(){
      root.dataset.theme=dark?'dark':'light'
      root.dataset.desktopStyle=prefs.desktop_style
      root.dataset.effects=prefs.effects
+     root.dataset.dock=prefs.dock
      const [color,soft]=colors[prefs.accent]||colors.lavender
      root.style.setProperty('--primary',color);root.style.setProperty('--accent',color)
      root.style.setProperty('--accent-soft',dark?color+'35':soft)
@@ -37,6 +39,6 @@ export function AppearanceEffects(){
    }
    apply();media.addEventListener('change',apply)
    return()=>media.removeEventListener('change',apply)
- },[prefs.theme,prefs.accent,prefs.wallpaper,prefs.desktop_style,prefs.effects,personalWallpaper])
+ },[prefs.theme,prefs.accent,prefs.wallpaper,prefs.desktop_style,prefs.effects,prefs.dock,personalWallpaper])
  return null
 }

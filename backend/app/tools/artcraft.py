@@ -165,11 +165,13 @@ async def register_saved_file(ctx: ToolContext, path: str, only_new: bool = Fals
     mime = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
     from sqlalchemy import select
     existing = (await ctx.db.execute(select(FileAsset).where(FileAsset.path == str(p), FileAsset.conversation_id == ctx.conversation_id))).scalars().first()
+    from ..services import events as _events
     if existing:   # stesso file risalvato: aggiorna la voce invece di duplicarla
         existing.size, existing.filename, existing.mime = p.stat().st_size, p.name, mime
         asset = existing
         if only_new:
             await ctx.db.commit()
+            _events.publish(ctx.user.id,"files",{"reason":"assistant_changed","file_id":asset.id})
             return None
     else:
         from ..services.naming import unique_filename
@@ -181,8 +183,7 @@ async def register_saved_file(ctx: ToolContext, path: str, only_new: bool = Fals
         await _ws.place_in_conversation(ctx.db, asset)   # CHAT/<titolo della chat>
         ctx.db.add(asset)
     await ctx.db.commit()
-    from ..services import events as _events
-    _events.publish(ctx.user.id, "files", {"reason": "generated", "file_id": asset.id})   # la pagina Documenti si aggiorna da sola
+    _events.publish(ctx.user.id, "files", {"reason": "assistant_changed" if existing else "generated", "file_id": asset.id})   # la pagina Documenti si aggiorna da sola
     if p.suffix.lower() in (".png", ".svg", ".jpg", ".jpeg", ".webp"):
         return {"type": "image", "file_id": asset.id, "url": f"/files/{asset.id}", "mime": mime}
     return {"type": "file", "file_id": asset.id, "url": f"/files/{asset.id}", "filename": p.name, "mime": mime}
@@ -221,18 +222,18 @@ async def write_document(args: dict, ctx: ToolContext) -> ToolResult:
             asset = await _source_asset(ctx, src_id)
             if isinstance(asset, ToolResult):
                 return asset
-            await mcp_manager.call(WORDCRAFT, "open_document", {"path": asset.path})
+            await mcp_manager.call(WORDCRAFT, "open_document", {"path": asset.path}, ctx=ctx)
             if content.strip():
-                await mcp_manager.call(WORDCRAFT, "execute", {"command": "caret.docEnd", "params": {}})
-                await mcp_manager.call(WORDCRAFT, "type_text", {"text": "\n" + content, "paragraphs": True})
+                await mcp_manager.call(WORDCRAFT, "execute", {"command": "caret.docEnd", "params": {}}, ctx=ctx)
+                await mcp_manager.call(WORDCRAFT, "type_text", {"text": "\n" + content, "paragraphs": True}, ctx=ctx)
         else:
             if not content.strip():
                 return ToolResult("Serve il contenuto del documento (Markdown) oppure source_file_id.", is_error=True)
             tmp = app_dir(WORDCRAFT) / f".tmp-{uuid.uuid4().hex}.md"
             md = content if content.lstrip().startswith("#") or not title else f"# {title}\n\n{content}"
             tmp.write_text(md, encoding="utf-8")
-            await mcp_manager.call(WORDCRAFT, "open_document", {"path": str(tmp)})
-        await mcp_manager.call(WORDCRAFT, "save_document", {"path": str(out)})
+            await mcp_manager.call(WORDCRAFT, "open_document", {"path": str(tmp)}, ctx=ctx)
+        await mcp_manager.call(WORDCRAFT, "save_document", {"path": str(out)}, ctx=ctx)
     except Exception as e:
         log.warning("write_document fallito: %s", e)
         return ToolResult(f"WordCraft: {type(e).__name__}: {str(e)[:400]}", is_error=True)
@@ -272,28 +273,28 @@ async def write_spreadsheet(args: dict, ctx: ToolContext) -> ToolResult:
             asset = await _source_asset(ctx, src_id)
             if isinstance(asset, ToolResult):
                 return asset
-            await mcp_manager.call(GRIDCRAFT, "open_workbook", {"path": asset.path})
+            await mcp_manager.call(GRIDCRAFT, "open_workbook", {"path": asset.path}, ctx=ctx)
         else:
             if not sheets:
                 return ToolResult("Servono i dati (values o sheets) oppure source_file_id.", is_error=True)
-            await mcp_manager.call(GRIDCRAFT, "new_workbook", {})
+            await mcp_manager.call(GRIDCRAFT, "new_workbook", {}, ctx=ctx)
         for i, sh in enumerate(sheets):
             if not isinstance(sh, dict):
                 continue
             if i > 0 and not src_id:
                 try:
-                    await mcp_manager.call(GRIDCRAFT, "execute_command", {"command": "home.insertSheet", "params": {}})
+                    await mcp_manager.call(GRIDCRAFT, "execute_command", {"command": "home.insertSheet", "params": {}}, ctx=ctx)
                 except Exception as e:
                     notes.append(f"foglio {i + 1} non aggiunto ({str(e)[:80]})")
             if sh.get("name"):
                 try:
-                    await mcp_manager.call(GRIDCRAFT, "execute_command", {"command": "sheet.rename", "params": {"name": str(sh["name"])}})
+                    await mcp_manager.call(GRIDCRAFT, "execute_command", {"command": "sheet.rename", "params": {"name": str(sh["name"])}}, ctx=ctx)
                 except Exception:
                     notes.append(f"nome foglio '{sh['name']}' non applicato")
             values = sh.get("values") or []
             start = str(sh.get("range") or "A1")
             if values:
-                await mcp_manager.call(GRIDCRAFT, "write_range", {"range": start, "values": values})
+                await mcp_manager.call(GRIDCRAFT, "write_range", {"range": start, "values": values}, ctx=ctx)
                 m = re.match(r"([A-Za-z]+)(\d+)$", start.split("!")[-1])
                 if m and (sh.get("table", True) or sh.get("header_bold", True)):
                     c0 = sum((ord(ch) - 64) * 26 ** k for k, ch in enumerate(reversed(m.group(1).upper())))
@@ -303,26 +304,26 @@ async def write_spreadsheet(args: dict, ctx: ToolContext) -> ToolResult:
                     rng = f"{start}:{end}"
                     if sh.get("table", True) and len(values) > 1:
                         try:
-                            await mcp_manager.call(GRIDCRAFT, "create_table", {"range": rng, "style": str(sh.get("table_style") or "TableStyleMedium2")})
+                            await mcp_manager.call(GRIDCRAFT, "create_table", {"range": rng, "style": str(sh.get("table_style") or "TableStyleMedium2")}, ctx=ctx)
                         except Exception as e:
                             notes.append(f"tabella non creata ({str(e)[:80]})")
                             try:
-                                await mcp_manager.call(GRIDCRAFT, "format_range", {"range": f"{start}:{_col(c0 + width - 1)}{r0}", "bold": True})
+                                await mcp_manager.call(GRIDCRAFT, "format_range", {"range": f"{start}:{_col(c0 + width - 1)}{r0}", "bold": True}, ctx=ctx)
                             except Exception:
                                 pass
             for f in sh.get("formats") or []:
                 if isinstance(f, dict) and f.get("range"):
                     try:
-                        await mcp_manager.call(GRIDCRAFT, "format_range", f)
+                        await mcp_manager.call(GRIDCRAFT, "format_range", f, ctx=ctx)
                     except Exception as e:
                         notes.append(f"formato {f.get('range')} non applicato ({str(e)[:60]})")
             for ch in sh.get("charts") or []:
                 if isinstance(ch, dict) and ch.get("range"):
                     try:
-                        await mcp_manager.call(GRIDCRAFT, "insert_chart", {k: v for k, v in ch.items() if k in ("range", "type", "subtype", "title", "at")} | {"type": ch.get("type") or "column"})
+                        await mcp_manager.call(GRIDCRAFT, "insert_chart", {k: v for k, v in ch.items() if k in ("range", "type", "subtype", "title", "at")} | {"type": ch.get("type") or "column"}, ctx=ctx)
                     except Exception as e:
                         notes.append(f"grafico {ch.get('range')} non inserito ({str(e)[:60]})")
-        await mcp_manager.call(GRIDCRAFT, "save_workbook", {"path": str(out)})
+        await mcp_manager.call(GRIDCRAFT, "save_workbook", {"path": str(out)}, ctx=ctx)
     except Exception as e:
         log.warning("write_spreadsheet fallito: %s", e)
         return ToolResult(f"GridCraft: {type(e).__name__}: {str(e)[:400]}", is_error=True)
@@ -369,7 +370,7 @@ async def pdf_tool(args: dict, ctx: ToolContext) -> ToolResult:
     name = str(args.get("filename") or args.get("title") or "")
 
     async def call(tool: str, a: dict) -> dict | str:
-        txt = await mcp_manager.call(PDFCRAFT, tool, a)
+        txt = await mcp_manager.call(PDFCRAFT, tool, a, ctx=ctx)
         try:
             return json.loads(txt)
         except Exception:
@@ -435,7 +436,7 @@ async def pdf_tool(args: dict, ctx: ToolContext) -> ToolResult:
                 elif action == "render":
                     pages = _pages(args.get("pages") or [1])[:6]
                     for pg in pages:
-                        res = await mcp_manager.call_raw(PDFCRAFT, "page_render", {"doc": doc, "page": pg, "dpi": float(args.get("dpi") or 110)})
+                        res = await mcp_manager.call_raw(PDFCRAFT, "page_render", {"doc": doc, "page": pg, "dpi": float(args.get("dpi") or 110)}, ctx=ctx)
                         _, arts = await mcp_manager._collect(res, ctx)
                         artifacts.extend(arts)
                     text_out = f"Pagine {pages} mostrate all'utente come immagini."
@@ -517,7 +518,7 @@ async def write_presentation(args: dict, ctx: ToolContext) -> ToolResult:
             asset = await _source_asset(ctx, src_id)
             if isinstance(asset, ToolResult):
                 return asset
-            await mcp_manager.call(DECKCRAFT, "open_presentation", {"path": asset.path})
+            await mcp_manager.call(DECKCRAFT, "open_presentation", {"path": asset.path}, ctx=ctx)
         else:
             if not slides:
                 return ToolResult("Servono le diapositive (slides: [{title, body, layout}]) oppure source_file_id.", is_error=True)
@@ -525,7 +526,7 @@ async def write_presentation(args: dict, ctx: ToolContext) -> ToolResult:
             if theme not in DECK_THEMES:
                 notes.append(f"tema '{theme}' sconosciuto: uso DeckCraft")
                 theme = "DeckCraft"
-            await mcp_manager.call(DECKCRAFT, "new_presentation", {"theme": theme, "blank": True})
+            await mcp_manager.call(DECKCRAFT, "new_presentation", {"theme": theme, "blank": True}, ctx=ctx)
         for i, sl in enumerate(slides):
             a: dict = {}
             layout = str(sl.get("layout") or ("title" if i == 0 and not src_id else "titleAndContent"))
@@ -538,13 +539,13 @@ async def write_presentation(args: dict, ctx: ToolContext) -> ToolResult:
             if body:
                 a["body"] = str(body)
             try:
-                await mcp_manager.call(DECKCRAFT, "add_slide", a)
+                await mcp_manager.call(DECKCRAFT, "add_slide", a, ctx=ctx)
             except Exception as e:
                 notes.append(f"diapositiva {i + 1} non aggiunta ({str(e)[:80]})")
         if fmt == "pdf":
-            await mcp_manager.call(DECKCRAFT, "export", {"path": str(out), "format": "pdf"})
+            await mcp_manager.call(DECKCRAFT, "export", {"path": str(out), "format": "pdf"}, ctx=ctx)
         else:
-            await mcp_manager.call(DECKCRAFT, "save_presentation", {"path": str(out)})
+            await mcp_manager.call(DECKCRAFT, "save_presentation", {"path": str(out)}, ctx=ctx)
     except Exception as e:
         log.warning("write_presentation fallito: %s", e)
         return ToolResult(f"DeckCraft: {type(e).__name__}: {str(e)[:400]}", is_error=True)
@@ -578,13 +579,13 @@ async def mind_map(args: dict, ctx: ToolContext) -> ToolResult:
             asset = await _source_asset(ctx, src_id)
             if isinstance(asset, ToolResult):
                 return asset
-            await mcp_manager.call(IDEACRAFT, "open_map", {"path": asset.path})
+            await mcp_manager.call(IDEACRAFT, "open_map", {"path": asset.path}, ctx=ctx)
         else:
             if not outline.strip():
                 return ToolResult("Serve outline (elenco Markdown annidato: '- idea' / '  - sotto-idea') oppure source_file_id.", is_error=True)
             md = outline if outline.lstrip().startswith("#") else f"# {title}\n{outline}"
-            await mcp_manager.call(IDEACRAFT, "import_text", {"text": md, "format": "md"})
-        await mcp_manager.call(IDEACRAFT, "layout", {"kind": layout})
+            await mcp_manager.call(IDEACRAFT, "import_text", {"text": md, "format": "md"}, ctx=ctx)
+        await mcp_manager.call(IDEACRAFT, "layout", {"kind": layout}, ctx=ctx)
     except Exception as e:
         log.warning("mind_map fallito: %s", e)
         return ToolResult(f"IdeaCraft: {type(e).__name__}: {str(e)[:400]}", is_error=True)
@@ -592,7 +593,7 @@ async def mind_map(args: dict, ctx: ToolContext) -> ToolResult:
     try:
         for fmt in want:
             out = _unique(app_dir(IDEACRAFT) / f"{base}{exts[fmt]}")
-            await mcp_manager.call(IDEACRAFT, "save_map", {"path": str(out)})
+            await mcp_manager.call(IDEACRAFT, "save_map", {"path": str(out)}, ctx=ctx)
             for extra in [str(out)] + sidecar_files(str(out)):
                 art = await register_saved_file(ctx, extra)
                 if art:

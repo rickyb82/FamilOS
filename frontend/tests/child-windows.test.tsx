@@ -6,7 +6,7 @@ import Desktop from '../src/components/Desktop'
 const auth=vi.hoisted(()=>({me:{user:{id:'child-window-test',display_name:'Kid',role:'child',avatar:'K'},family_name:'Family',features:{apps:['messaggi'],messaggi:true}}}))
 vi.mock('../src/lib/auth',()=>({useAuth:()=>({...auth,logout:vi.fn()})}))
 vi.mock('../src/lib/api',()=>({get:vi.fn(async()=>[])}))
-vi.mock('../src/lib/events',()=>({useLiveEvents:vi.fn()}))
+vi.mock('../src/lib/events',()=>({useLiveEvents:vi.fn(),onReadRecovery:()=>()=>{}}))
 vi.mock('../src/lib/native',()=>({wireNative:vi.fn()}))
 vi.mock('../src/components/DesktopCalls',()=>({default:()=>null}))
 vi.mock('../src/components/Notifications',()=>({default:()=>null}))

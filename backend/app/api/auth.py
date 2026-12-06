@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 
 from datetime import datetime, timedelta, timezone
 
@@ -10,7 +11,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..models import AuditLog, Family, Role, Session, TrustedDevice, User, WebAuthnCredential
 from ..policy.permissions import effective_policy
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from ..schemas import (
     ChangePasswordRequest,
     LoginRequest,
@@ -419,12 +420,85 @@ class AppearanceIn(BaseModel):
     desktop_style: Literal["aurora","oceano","tramonto"] = "aurora"
     effects: Literal["full","reduced","off"] = "full"
     wallpaper: Literal["aurora","oceano","tramonto","soft","ocean","forest","sunset","midnight","custom"] = "aurora"
-    lock_after_minutes: Literal[0,1,5,15,30] = 5
+    dock: Literal["bottom","left","right"] = "bottom"
+    lock_after_minutes: Literal[0,1,5,15,30] = 0
+
+_ID = r"^[a-z0-9_-]{1,40}$"
+
+
+class HomeAppIn(BaseModel):
+    """Un'icona della Home."""
+    id: str = Field(pattern=_ID)
+
+
+class HomeFolderIn(BaseModel):
+    """Una cartella della Home con le sue app, come sulla schermata Home di un telefono."""
+    folder: str = Field(pattern=_ID)
+    name: str = Field(default="Cartella", max_length=30)
+    apps: list[str] = Field(default_factory=list, max_length=40)
+
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, v: str) -> str:
+        v = "".join(ch for ch in v if ch >= " " and ch != "\x7f").strip()
+        return v or "Cartella"
+
+    @field_validator("apps")
+    @classmethod
+    def _ids(cls, v: list[str]) -> list[str]:
+        if any(not re.fullmatch(_ID, a) for a in v):
+            raise ValueError("nome di app non valido")
+        return v
+
+
+class HomeWidgetIn(BaseModel):
+    id: str = Field(pattern=_ID)
+    app: str = Field(pattern=_ID)
+    kind: str = Field(pattern=_ID)
+    size: Literal["small","medium","large"] = "medium"
+
+
+class HomeCellIn(BaseModel):
+    x: int = Field(ge=0,le=11,strict=True)
+    y: int = Field(ge=0,le=79,strict=True)
+
+
+class HomeIn(BaseModel):
+    """La disposizione della Home di FamilOS: icone e cartelle nell'ordine scelto; `hidden` le app tolte dalla Home
+    (restano nell'area App). Salvata sul profilo, vale su ogni dispositivo."""
+    widgets: list[HomeWidgetIn] | None = Field(default=None,max_length=24)
+    positions: dict[Literal["small","medium","large"],dict[str,HomeCellIn]] | None = None
+
+    @field_validator("positions")
+    @classmethod
+    def _positions(cls, value):
+        if value is not None and any(len(cells)>120 or any(not re.fullmatch(r"(app|folder|widget):[a-z0-9_-]{1,40}",key) for key in cells) for cells in value.values()):
+            raise ValueError("posizioni Home non valide")
+        return value
+
+    @field_validator("widgets")
+    @classmethod
+    def _widgets(cls,value):
+        if value is not None and len({w.id for w in value})!=len(value):
+            raise ValueError("widget duplicati")
+        return value
+
+    items: list[HomeFolderIn | HomeAppIn] = Field(default_factory=list, max_length=80)
+    hidden: list[str] = Field(default_factory=list, max_length=80)
+
+    @field_validator("hidden")
+    @classmethod
+    def _hidden_ids(cls, v: list[str]) -> list[str]:
+        if any(not re.fullmatch(_ID, a) for a in v):
+            raise ValueError("nome di app non valido")
+        return v
+
 
 class PrefsIn(BaseModel):
     default_chat_model: str | None = Field(default=None, max_length=300)
     tools_off: list[str] | None = Field(default=None,max_length=50)
     appearance: AppearanceIn | None = None
+    home: HomeIn | None = None
 
 
 @router.put("/prefs")
@@ -443,6 +517,8 @@ async def set_prefs(body: PrefsIn, ctx: AuthContext = Depends(require_auth), db:
         prefs["tools_off"] = sorted({t[:40] for t in body.tools_off if t})
     if body.appearance is not None:
         prefs["appearance"] = body.appearance.model_dump()
+    if body.home is not None:
+        prefs["home"] = body.home.model_dump()
     ctx.user.prefs = prefs
     await db.commit()
     return {"prefs": prefs}

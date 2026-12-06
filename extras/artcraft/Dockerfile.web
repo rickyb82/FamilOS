@@ -21,14 +21,19 @@ RUN set -eux; arch="$(uname -m)"; case "$arch" in x86_64) t=x86_64-unknown-linux
     curl -fsSL "https://github.com/trunk-rs/trunk/releases/latest/download/trunk-${t}.tar.gz" | tar xz -C /usr/local/bin trunk; trunk --version
 WORKDIR /src
 COPY --from=craft_src . /src
+COPY fetch-i18n.sh /usr/local/bin/fetch-i18n
+RUN sh /usr/local/bin/fetch-i18n /src /craft-i18n
+COPY i18n-it /i18n-it
+RUN sh /usr/local/bin/fetch-i18n --extra /craft-i18n ${APP} /i18n-it
 COPY familai-web-patch.py gridcraft-it.rs deckcraft-it.json /
 RUN case "$APP" in pdfcraft|ideacraft) python3 /familai-web-patch.py /src "$APP" ;; esac
 WORKDIR /src/apps/${APP}-web
 # un rust-toolchain.toml nel repository puo' chiedere un'altra versione: rustup la scarica, qui le aggiungiamo il target wasm
 RUN rustup target add wasm32-unknown-unknown
-RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry-web-${APP} \
     --mount=type=cache,target=/src/target,id=target-web-${APP} \
-    trunk build --release && ls -la /src/dist/web
+    if [ -d /craft-i18n/locales ]; then export CRAFT_I18N_DIR=/craft-i18n CRAFT_I18N_REQUIRED=1 CRAFT_PROOF_EMBED=de,pl,pt,it,ru; fi; \
+    trunk build --release && ls -la /src/dist/web && sh /usr/local/bin/fetch-i18n --check /craft-i18n /src/dist/web
 
 FROM nginx:alpine
 COPY --from=build /src/dist/web /usr/share/nginx/html

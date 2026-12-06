@@ -26,6 +26,7 @@ from ..policy.safety import CHILD_BLOCK_MESSAGE, check_text
 from ..providers.registry import available_providers, get_provider
 from ..security.sessions import user_has_passkey
 from ..services import rag
+from ..services import tool_select as _tool_select
 from ..tools.documents import extract_text
 from ..tools.mcp_client import mcp_manager
 from ..tools.registry import ToolContext, all_tools, get_tool
@@ -500,6 +501,7 @@ async def run_turn(db: AsyncSession, user: User, conv: Conversation, text: str |
             return
 
     # ---- tool consentiti ----
+    history_for_tools = await build_history(conv, db)
     tools = []
     for name, t in all_tools().items():
         if not tool_allowed(policy, name) or not mcp_manager.allowed_for(user.role, name):
@@ -510,13 +512,22 @@ async def run_turn(db: AsyncSession, user: User, conv: Conversation, text: str |
                 continue
         tools.append(t.spec)
 
-    if provider.id == "ollama" and getattr(provider, "is_small", lambda m: True)(model):
-        local_ok = set(LOCAL_TOOLS) | ({"web_search"} if settings.searxng_url else set()) | ({"write_document"} if mcp_manager.is_connected("wordcraft") else set()) | ({"write_spreadsheet"} if mcp_manager.is_connected("gridcraft") else set()) | ({"pdf_tool"} if mcp_manager.is_connected("pdfcraft") else set()) | ({"write_presentation"} if mcp_manager.is_connected("deckcraft") else set()) | ({"mind_map"} if mcp_manager.is_connected("ideacraft") else set())
-        # Modelli locali piccoli (Qwen3 8B & co.) usano i tool, ma reggono meglio un set ridotto: artifact e documenti.
-        # I modelli grandi (es. gpt-oss:120b) ricevono tutti i tool.
-        tools = [t for t in tools if t.name in local_ok]
+    local_core = set(LOCAL_TOOLS) | ({"web_search"} if settings.searxng_url else set()) | ({"write_document"} if mcp_manager.is_connected("wordcraft") else set()) | ({"write_spreadsheet"} if mcp_manager.is_connected("gridcraft") else set()) | ({"pdf_tool"} if mcp_manager.is_connected("pdfcraft") else set()) | ({"write_presentation"} if mcp_manager.is_connected("deckcraft") else set()) | ({"mind_map"} if mcp_manager.is_connected("ideacraft") else set())
+    local_core.update(t.name for t in tools if t.name.startswith(('allenamento_','alimentazione_')))
+    is_local = provider.id in ('ollama','custom')
+    lazy = None
+    tool_mode = str(getattr(settings,'tool_mode','lazy_local') or 'lazy_local').lower()
+    max_tools = getattr(provider,'max_tools_per_request',None)
+    if is_local and getattr(provider,'is_small',lambda m:True)(model) and tool_mode!='all':
+        tools=[t for t in tools if t.name in local_core]
+    elif tool_mode=='lazy' or (tool_mode=='lazy_local' and is_local) or (max_tools is not None and len(tools)>max_tools):
+        used_before={b.get('name','') for m in history_for_tools for b in (m.get('content') or []) if isinstance(b,dict) and b.get('type')=='tool_use'}
+        used_before |= set((conv.settings or {}).get('lazy_tools') or [])
+        lazy=_tool_select.Lazy(tools,local_core,text or '',used_before,max_tools=max_tools)
+        tools=lazy.tools
 
     system = await build_system_prompt(user, conv, db)
+    if lazy: system += _tool_select.system_note(lazy.candidates)
     if any(t.name.startswith("allenamento_") for t in tools):
         system += "\nFamilOS dispone del modulo Allenamento e del suo archivio personale. Per il sonno usa allenamento_sonno, anche per stanotte, SpO₂ e respiro del periodo. Consulta lo strumento prima di dichiarare di non avere accesso o chiedere screenshot. Distingui dati mancanti, errori del decoder e permessi della chat; non sommare finestre sovrapposte come due notti. Rispetta i risultati effettivi del tool."
         system += "\nPer il diario alimentare usa alimentazione_diario o alimentazione_report: calorie ingerite, obiettivi modificabili, consumo acquisito e copertura. Distingui riferimenti del piano da carenze cliniche e non trattare un diario incompleto come deficit reale. I report vengono ricalcolati dopo correzioni tardive. Non salvare alimenti o dati di salute nella memoria di famiglia."
@@ -566,7 +577,7 @@ async def run_turn(db: AsyncSession, user: User, conv: Conversation, text: str |
                                                    "score": h.score} for h in hits]})
         except Exception as e:
             log.warning("RAG non disponibile: %s", e)
-    history = await build_history(conv, db)
+    history = history_for_tools
     ctx = ToolContext(user=user, policy=policy, db=db, conversation_id=conv.id, project_id=conv.project_id)
     total_usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}
     # Debug LLM (Impostazioni provider > Comportamento in chat): parametri effettivi, tempi, ragionamento nascosto, prompt di sistema
@@ -723,6 +734,15 @@ async def run_turn(db: AsyncSession, user: User, conv: Conversation, text: str |
           for tu in tool_uses:
               yield sse({"type": "tool_start", "id": tu["id"], "name": tu["name"], "input": tu["input"]})
               tool = get_tool(tu["name"])
+              if lazy and tu['name']==_tool_select.FIND_TOOL:
+                  inp=tu['input'] or {}
+                  res_content=lazy.find(str(inp.get('query') or ''),str(inp.get('group') or ''))
+                  conv.settings={**(conv.settings or {}),'lazy_tools':[n for n in lazy.active if n not in local_core][-60:]}
+                  block={'type':'tool_result','tool_use_id':tu['id'],'name':tu['name'],'content':res_content,'is_error':False,'artifacts':[],'input':inp}
+                  results.append(block)
+                  yield sse({'type':'tool_result',**block,'content':res_content[:800]})
+                  continue
+
               if not tool and "__" not in tu["name"]:
                   # Il modello chiama un tool MCP con il nome nudo (save_document invece di mcp__wordcraft__save_document):
                   # se corrisponde a un solo server connesso lo instradiamo noi.

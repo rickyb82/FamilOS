@@ -1,0 +1,225 @@
+# Frasi italiane di pdfcraft che l'app non trova nel catalogo che scarica (vedi fetch-i18n.sh --extra): alla build si
+# aggiungono a quel catalogo solo quelle che gli mancano. Formato: contesto TAB testo inglese TAB traduzione.
+# Questo file si rigenera quando cambia craft-i18n.rev nel repository dell'app: le righe che l'originale ha gia' spariscono da qui.
+#
+# Proposte a storytold/craft-i18n da altri e non ancora unite (richiesta 271): qui cosi' come sono.
+	Show or hide the side panel	Mostra o nascondi il pannello laterale
+	Show or hide the Tools panel	Mostra o nascondi il pannello Strumenti
+#
+# Proposte a storytold/craft-i18n da altri e non ancora unite (richiesta 305): qui cosi' come sono.
+	Cut and stack needs single-sided sheets. Turn off Manual two-sided.	Taglia e impila richiede fogli solo fronte. Disattiva Fronte-retro manuale.
+	Manual two-sided	Fronte-retro manuale
+	Print the second side	Stampa il secondo lato
+	Second side in reverse order	Secondo lato in ordine inverso
+	The second side stopped partway: {error}. Part of it may have printed, so check the stack and print the rest again.	Il secondo lato si è interrotto a metà: {error}. Una parte potrebbe essere stata stampata, quindi controlla la pila e ristampa il resto.
+	Usually needed when the printed sheets go back in printed side up without being turned over, as on most printers with a front tray. Leave it off if you turn the stack over.	Di solito serve quando i fogli stampati vengono reinseriti con il lato stampato verso l’alto senza capovolgerli, come sulla maggior parte delle stampanti con vassoio frontale. Lascialo disattivato se capovolgi la pila.
+	Wait until the second side of the last two-sided print has reached the printer, then print again.	Attendi che il secondo lato dell’ultima stampa fronte-retro abbia raggiunto la stampante, poi stampa di nuovo.
+	Waiting for the first side to reach the printer…	In attesa che il primo lato raggiunga la stampante…
+	When the first side has finished printing, take the printed sheets out without changing their order. Put them back in the paper tray so the printer prints on the blank side, with the top of the pages going in first. On most printers with a front tray, that means printed side up. Then choose Continue. If the backs land on the wrong sheets, change "Second side in reverse order" and print again.	Quando la stampa del primo lato è terminata, togli i fogli stampati senza cambiarne l’ordine. Rimettili nel vassoio della carta in modo che la stampante stampi sul lato bianco, con il bordo superiore delle pagine che entra per primo. Sulla maggior parte delle stampanti con vassoio frontale, significa con il lato stampato verso l’alto. Poi scegli “Continua”. Se i retro finiscono sui fogli sbagliati, modifica “Secondo lato in ordine inverso” e stampa di nuovo.
+#
+# Scritte per EmilyOS dal significato dell'inglese e proposte a storytold/craft-i18n.
+	1 attachment	1 allegato
+	1 bookmark title	1 titolo di segnalibro
+	1 comment	1 commento
+	1 line	1 riga
+	1 other metadata stream	1 altro flusso di metadati
+	A CMap maps a character code to a CID above 65535	Una CMap associa un codice di carattere a un CID superiore a 65535
+	A graphics state has a halftone phase (HTP)	Uno stato grafico ha una fase del retino (HTP)
+	A graphics state has a rendering intent that isn't a name	Uno stato grafico ha un intento di rendering che non è un nome
+	A graphics state has a transfer function (TR)	Uno stato grafico ha una funzione di trasferimento (TR)
+	A graphics state has a transfer function (TR2) other than Default	Uno stato grafico ha una funzione di trasferimento (TR2) diversa da Default
+	A graphics state has the rendering intent {}, which isn't a standard one	Uno stato grafico ha l'intento di rendering {}, che non è tra quelli standard
+	A graphics state uses the blend mode {}, which ISO 32000-1 doesn't define	Uno stato grafico usa il metodo di fusione {}, che la norma ISO 32000-1 non definisce
+	A halftone has a HalftoneName	Un retino ha un HalftoneName
+	A halftone has a transfer function, which only a non-primary colorant's halftone may have	Un retino ha una funzione di trasferimento, che può avere solo il retino di un colorante non primario
+	A halftone has type {}: only types 1 and 5 are allowed	Un retino è di tipo {}: sono consentiti solo i tipi 1 e 5
+	A halftone's HalftoneType is missing or isn't an integer	In un retino, HalftoneType manca o non è un numero intero
+	A name is longer than 127 bytes	Un nome è più lungo di 127 byte
+	A real number is outside ±3.403 × 10³⁸, or nonzero but within ±1.175 × 10⁻³⁸	Un numero reale è fuori dall'intervallo ±3,403 × 10³⁸, oppure è diverso da zero ma compreso entro ±1,175 × 10⁻³⁸
+	A script edited here can be at most 256 KiB long; that change wasn't made.	Uno script modificato qui può essere lungo al massimo 256 KiB; la modifica non è stata applicata.
+	A string is longer than 32767 bytes	Una stringa è più lunga di 32767 byte
+	Accept or reject the OCR review before closing this document	Accetta o rifiuta la revisione OCR prima di chiudere questo documento
+	Accept or reject the OCR review of the other document before running OCR here	Accetta o rifiuta la revisione OCR dell'altro documento prima di eseguire l'OCR qui
+	Add 3D model	Aggiungi modello 3D
+	Add Tools to Hotbar	Aggiungi strumenti alla barra rapida
+	AI	IA
+key	Alt	Alt
+	An integer is outside the 32-bit range	Un numero intero è fuori dall'intervallo a 32 bit
+	Another file dialog is still open. This one will open when it closes.	Un'altra finestra di selezione file è ancora aperta. Questa si aprirà quando l'altra verrà chiusa.
+	Automatically tag text	Aggiungi tag al testo automaticamente
+	Background removal	Rimozione dello sfondo
+	Black and white (binarize)	Bianco e nero (binarizzazione)
+	bold	grassetto
+	Bookmarks nested too deep to list could not be copied, so nothing was cut.	Non è stato possibile copiare i segnalibri nidificati troppo in profondità per essere elencati, quindi non è stato tagliato nulla.
+	Bookmarks nested too deep to list were left out of the copy.	I segnalibri nidificati troppo in profondità per essere elencati sono stati esclusi dalla copia.
+	Built-in	Integrato
+	by	per
+	Cancel re-read	Annulla rilettura
+	Check for updates when PdfCraft starts	Verifica aggiornamenti all'avvio di PdfCraft
+@plural	Cleaned up the scan on {n} page.|Cleaned up the scans on {n} pages.	Ripulita la scansione di {n} pagina.|Ripulite le scansioni di {n} pagine.
+	Cleans up the scanned pictures in place: recognized text, comments and links on the pages stay as they are.	Pulisce direttamente le immagini scansionate: testo riconosciuto, commenti e collegamenti delle pagine restano invariati.
+	Close menu	Chiudi menu
+	Columns and rows must each be 1 to 99.	Il numero di colonne e quello di righe devono essere compresi tra 1 e 99.
+	Combine engines	Combinazione dei motori
+	Convert to a static form	Converti in modulo statico
+	Couldn't enhance the scanned pages	Impossibile migliorare le pagine scansionate
+	Couldn't open {name}: the background worker stopped	Impossibile aprire {name}: il processo in background si è interrotto
+	Couldn't open {name}: {reason}	Impossibile aprire {name}: {reason}
+	Creep:	Scorrimento:
+	Crop image	Ritaglia immagine
+	Custom calculation script:	Script di calcolo personalizzato:
+	Custom scale	Scala personalizzata
+	Despeckle	Rimozione delle macchie
+	Detecting paper…	Rilevamento carta…
+	Detecting…	Rilevamento in corso…
+	Discard embedded search index	Elimina indice di ricerca incorporato
+	Discard external cross-references	Elimina riferimenti incrociati esterni
+	Dock navigation rail on Left	Aggancia la barra di navigazione a sinistra
+	Dock navigation rail on Right	Aggancia la barra di navigazione a destra
+	Drag hotbar	Trascina la barra rapida
+	Edge shadow removal	Rimozione delle ombre sui bordi
+	Edit attachment description	Modifica descrizione allegato
+	Edit description	Modifica descrizione
+	Engine	Motore
+	Enhance	Migliora
+	Enhance Scanned File	Migliora file acquisito
+	Enhance scanned file…	Migliora file acquisito…
+	Enhancing scans… image {d} of {t}	Miglioramento scansioni… immagine {d} di {t}
+	Enhancing the scanned pages was cancelled	Il miglioramento delle pagine scansionate è stato annullato
+	Evens out the paper so a grey or yellowed background turns white, and darkens faint strokes. 0 is off.	Uniforma la carta rendendo bianco uno sfondo grigio o ingiallito e scurisce i tratti tenui. Con 0 è disattivato.
+	Every line set in the style chosen for a level becomes a bookmark of that level, under a new first bookmark.	Ogni riga scritta nello stile scelto per un livello diventa un segnalibro di quel livello, sotto un nuovo primo segnalibro.
+	Extend the docked toolbar along the entire side. Choose a side above to enable.	Estende la barra degli strumenti agganciata lungo l'intero lato. Per attivare l'opzione, scegli un lato qui sopra.
+	Filters	Filtri
+	Fixed 1 hairline on 1 page	Corretta 1 linea sottile in 1 pagina
+	Fixed {n} hairlines on 1 page	Corrette {n} linee sottili in 1 pagina
+	Float	Flottante
+	Freehand-Highlight	Evidenzia a mano libera
+	Full-side strip	Barra lungo l'intero lato
+	General & Interface	Generale e interfaccia
+	Has attachments	Contiene allegati
+	Has bookmarks	Contiene segnalibri
+	Has comments	Contiene commenti
+	Has form fields	Contiene campi modulo
+	Has layers	Contiene livelli
+	Hotbar settings	Impostazioni della barra rapida
+	Hotbar settings / add tools	Impostazioni della barra rapida / aggiungi strumenti
+	Hotbar tools	Strumenti della barra rapida
+	IBAN Numbers	Codici IBAN
+	Import bookmarks	Importa segnalibri
+	Inherit Zoom	Eredita ingrandimento
+	Invert middle-button drag	Inverti il trascinamento con il pulsante centrale
+	italic	corsivo
+	Its {standard} identification couldn't be kept, so the file no longer says it conforms to {standard}.	Non è stato possibile mantenere l'identificazione {standard}, quindi il file non dichiara più di essere conforme a {standard}.
+	Its {standard} identification was written back on its own.	È stata reinserita solo l'identificazione {standard}.
+	Layout & Sizing	Disposizione e dimensioni
+	Level {n}	Livello {n}
+	Lightens shadows along the edges of the scan, such as a book's gutter or a copier's dark border	Schiarisce le ombre lungo i bordi della scansione, come la piega centrale di un libro o il bordo scuro lasciato da una fotocopiatrice
+	Metadata stream {object} writes the namespace {namespace} with the prefix {written}, not {prefix}	Il flusso di metadati {object} usa per lo spazio dei nomi {namespace} il prefisso {written} anziché {prefix}
+	Metadata stream {object} writes the namespace {namespace} without a prefix, not with {prefix}	Il flusso di metadati {object} usa lo spazio dei nomi {namespace} senza prefisso anziché con {prefix}
+	Moves each sheet's pages toward the fold by this much more than the sheet outside it, so the margins match once the booklet is folded and trimmed.	Sposta le pagine di ogni foglio verso la piega di questa misura in più rispetto al foglio che lo racchiude, così i margini risultano uguali una volta piegato e rifilato l'opuscolo.
+	Navigation rail side	Lato della barra di navigazione
+	New bookmarks from text styles	Nuovi segnalibri dagli stili di testo
+	New bookmarks from text styles…	Nuovi segnalibri dagli stili di testo…
+	No scanned pages were cleaned up.	Nessuna pagina scansionata è stata ripulita.
+	Not added: {names}. Combine takes PDFs, images and text files.	Non aggiunti: {names}. «Combina file» accetta PDF, immagini e file di testo.
+	Only web (http, https) and email addresses open, and PdfCraft asks first, as for other links.	Si aprono solo gli indirizzi web (http, https) ed email, e PdfCraft chiede prima conferma, come per gli altri collegamenti.
+	Open web and email addresses written in the page text	Apri gli indirizzi web ed email scritti nel testo della pagina
+	Optimizing… reading page {d} of {t}	Ottimizzazione… lettura pagina {d} di {t}
+	Optimizing… reading the pages	Ottimizzazione… lettura delle pagine
+	Page Properties	Proprietà pagina
+	Page properties…	Proprietà pagina…
+	Page setup dialog is not available on this system.	La finestra di impostazione della pagina non è disponibile su questo sistema.
+	Page Setup…	Imposta pagina…
+	Page templates	Modelli di pagina
+	Page {} has a boundary smaller than 3 or larger than 14400 units	La pagina {} ha un riquadro più piccolo di 3 o più grande di 14400 unità
+	Page {} has transparency but no device-independent blending colour space or PDF/A output intent	La pagina {} usa la trasparenza, ma non ha né uno spazio colore di fusione indipendente dal dispositivo né un output intent PDF/A
+	Panning or auto-scrolling with the middle (wheel) button moves the page the other way.	Con il pulsante centrale (rotellina), il trascinamento della vista e lo scorrimento automatico spostano la pagina nel verso opposto.
+	Part of the selected text is on a page whose text could not be read, so nothing was marked for redaction. Mark that page with a box instead.	Parte del testo selezionato si trova su una pagina il cui testo non è stato possibile leggere, quindi non è stato contrassegnato nulla per l'oscuramento. Contrassegna invece quella pagina con un riquadro.
+	Paste bookmarks	Incolla segnalibri
+	PDF/A and PDF/UA	PDF/A e PDF/UA
+	PdfCraft's checks found no problems for {level}. This is not a validator result.	I controlli di PdfCraft non hanno rilevato problemi per {level}. Non è il risultato di un validatore.
+	PdfCraft's checks now find no problems for {level}. This is not a validator result. Save to keep the changes.	I controlli di PdfCraft ora non rilevano problemi per {level}. Non è il risultato di un validatore. Salva per mantenere le modifiche.
+	Prepare grouped text	Prepara testo raggruppato
+	Print pages	Stampa pagine
+	Re-reading the page…	Rilettura della pagina…
+	Re-reading the region…	Rilettura dell'area…
+	Reading the drawing for snapping…	Lettura del disegno per l'aggancio…
+	Remove from hotbar	Rimuovi dalla barra rapida
+	Remove scan speckle	Rimuovi le macchie della scansione
+	Remove this leaf tag from reading order and mark its direct content as an artifact	Rimuovi questo tag foglia dall'ordine di lettura e segna il suo contenuto diretto come artefatto
+	Remove {standard} identification	Rimuovi identificazione {standard}
+	Removes isolated dark specks such as dust and scanner noise. The only filter black and white scans take.	Rimuove le piccole macchie scure isolate, come polvere e rumore dello scanner. È l'unico filtro applicabile alle scansioni in bianco e nero.
+	Reset side panels	Ripristina pannelli laterali
+	Review the recognition, then Accept to write the editable document	Controlla il riconoscimento, poi scegli Accetta per creare il documento modificabile
+	Scanned pages are already being enhanced	Il miglioramento delle pagine scansionate è già in corso
+	Scroll menu down	Scorri il menu verso il basso
+	Scroll menu up	Scorri il menu verso l'alto
+	Search all tools…	Cerca tra tutti gli strumenti…
+	Search settings…	Cerca nelle impostazioni…
+	Select all	Seleziona tutto
+	Selects paper size and orientation from the printer driver. For paper tray, print quality or other driver defaults, use Properties…	Imposta formato carta e orientamento tramite il driver della stampante. Per il vassoio, la qualità di stampa o altre impostazioni predefinite del driver, usa Proprietà…
+	Separation colour spaces named {} differ in their alternate space or tint transform	Gli spazi colore Separation denominati {} differiscono per spazio alternativo o trasformazione della tinta
+	Show tab numbers	Mostra i numeri dell'ordine di tabulazione
+	Signed	Firmato
+	Signed and saved, but the form's postSign script couldn't finish: {e}	Firmato e salvato, ma lo script postSign del modulo non è riuscito a terminare: {e}
+	Skip	Esclusioni
+	Some content could not be read for device colour	Non è stato possibile leggere parte del contenuto per verificare il colore dipendente dal dispositivo
+	Stick to a side:	Aggancia a un lato:
+	Straighten pages scanned sideways or upside down	Raddrizza le pagine scansionate di lato o capovolte
+	Straighten skewed text lines	Raddrizza le righe di testo inclinate
+	Tab Order	Ordine di tabulazione
+	Tesseract	Tesseract
+	The certificate of {} has critical extensions PdfCraft does not recognize, so it is not used to vouch for {}.	Il certificato di {} ha estensioni critiche che PdfCraft non riconosce, quindi non viene usato per garantire {}.
+	The creep moves the innermost sheet's pages too far for this many pages. Reduce Creep.	Con questo numero di pagine, lo scorrimento sposta troppo le pagine del foglio più interno. Riduci lo scorrimento.
+	The document changed while the dialog was open, so nothing was changed. Open Page properties again to set the tab order.	Il documento è cambiato mentre la finestra era aperta, quindi non è stato modificato nulla. Riapri Proprietà pagina per impostare l'ordine di tabulazione.
+	The document changed while the dialog was open, so nothing was changed. Open the description editor again.	Il documento è cambiato mentre la finestra era aperta, quindi non è stato modificato nulla. Riapri la finestra di modifica della descrizione.
+	The document changed. Reopen Document Properties to edit the current version.	Il documento è cambiato. Riapri Proprietà documento per modificare la versione attuale.
+	The document's XMP metadata held the redacted text and was removed.	I metadati XMP del documento contenevano il testo oscurato e sono stati rimossi.
+	The file doesn't start with a %PDF-1.0 to %PDF-1.7 header line	Il file non inizia con una riga di intestazione da %PDF-1.0 a %PDF-1.7
+	The file header isn't followed by a comment of four bytes above 127	L'intestazione del file non è seguita da un commento di quattro byte con valore superiore a 127
+	The file identifier (ID) in the trailer isn't two non-empty strings	L'identificatore del file (ID) nel trailer non è formato da due stringhe non vuote
+	The form asks for the attached file {name}, which this document doesn't have.	Il modulo richiede il file allegato {name}, che questo documento non contiene.
+	The halftone for the colorant {} has no transfer function	Il retino del colorante {} non ha una funzione di trasferimento
+	The image is marked for redaction. Apply it with Redact a PDF	L'immagine è contrassegnata per l'oscuramento. Applicalo con «Oscura un PDF»
+	the range selects more than {limit} pages	l'intervallo seleziona più di {limit} pagine
+	The re-read was cancelled; the words are unchanged	La rilettura è stata annullata; le parole restano invariate
+	The redacted text also appears in {places}, which redaction doesn't change. Remove hidden information removes them.	Il testo oscurato compare anche in {places}, che l'oscuramento non modifica. «Rimuovi informazioni nascoste» li rimuove.
+	The redacted text couldn't be searched for, so {places} may still hold it. Remove hidden information removes them.	Non è stato possibile cercare il testo oscurato, quindi potrebbe essere ancora presente in {places}. «Rimuovi informazioni nascoste» li rimuove.
+	The signature's signed attributes have no content type, which CMS requires; it was read anyway.	Gli attributi firmati della firma non hanno un tipo di contenuto, richiesto da CMS; la firma è stata letta comunque.
+	The signature's signed attributes have no message digest, so the signature does not cover the document.	Gli attributi firmati della firma non hanno un'impronta del messaggio, quindi la firma non copre il documento.
+	The signature's signed attributes name a content type other than data, so it is not a signature of the document.	Gli attributi firmati della firma indicano un tipo di contenuto diverso da «data», quindi non è una firma del documento.
+	The spot colour {} of a DeviceN colour space isn't in its Colorants dictionary	Il colore spot {} di uno spazio colore DeviceN non è presente nel suo dizionario Colorants
+	The timestamp authority's certificate is not issued for time stamping.	Il certificato dell'autorità di marcatura temporale non è emesso per la marcatura temporale.
+	The trailer has no file identifier (ID)	Il trailer non ha un identificatore del file (ID)
+	The XMP extension schema container in metadata stream {object} holds no rdf:Bag	Il contenitore degli schemi di estensione XMP nel flusso di metadati {object} non contiene alcun rdf:Bag
+	The XMP extension schema container in metadata stream {object} holds {found}, not one rdf:Bag	Il contenitore degli schemi di estensione XMP nel flusso di metadati {object} contiene {found} anziché un solo rdf:Bag
+	The XMP extension schema {schema} in metadata stream {object} describes {item} with an empty {entry} entry	Lo schema di estensione XMP {schema} nel flusso di metadati {object} descrive {item} con una voce {entry} vuota
+	The XMP extension schema {schema} in metadata stream {object} describes {item} without a {entry} entry	Lo schema di estensione XMP {schema} nel flusso di metadati {object} descrive {item} senza una voce {entry}
+	The XMP extension schema {schema} in metadata stream {object} has an empty {entry} entry	Lo schema di estensione XMP {schema} nel flusso di metadati {object} ha una voce {entry} vuota
+	The XMP extension schema {schema} in metadata stream {object} has no {entry} entry	Lo schema di estensione XMP {schema} nel flusso di metadati {object} non ha una voce {entry}
+	The XMP property {property} in metadata stream {object} should have the value type {type}	La proprietà XMP {property} nel flusso di metadati {object} dovrebbe avere il tipo di valore {type}
+	The XMP property {property} in metadata stream {object}, written {written}, should have the value type {type}	La proprietà XMP {property} nel flusso di metadati {object}, scritta come {written}, dovrebbe avere il tipo di valore {type}
+@plural	then {n} more action|then {n} more actions	poi {n} altra azione|poi altre {n} azioni
+	This document has no text to make bookmarks from.	Questo documento non ha testo da cui creare segnalibri.
+	This document lists no layers to show.	Questo documento non elenca livelli da mostrare.
+	This script is too long to edit here ({kib} KiB); its start is shown. It is kept as it is.	Questo script è troppo lungo per essere modificato qui ({kib} KiB); ne viene mostrato l'inizio. Viene mantenuto così com'è.
+	This signature carries certification permissions, but the document does not name it as its certification, so it is checked as an approval signature.	Questa firma contiene autorizzazioni di certificazione, ma il documento non la indica come propria certificazione, quindi viene verificata come firma di approvazione.
+	This signature uses an RSA key shorter than 2048 bits, which is no longer considered strong enough for signatures. It still validates, but it should not be relied on.	Questa firma usa una chiave RSA più corta di 2048 bit, che non è più considerata abbastanza sicura per le firme. Risulta ancora valida, ma non è consigliabile farvi affidamento.
+	Toolbar size	Dimensione della barra degli strumenti
+	Unspecified	Non specificato
+	Use Column Order	Usa ordine per colonne
+	Use Document Structure	Usa struttura del documento
+	Use Row Order	Usa ordine per righe
+	Vertical layout	Disposizione verticale
+	{font}, {size} pt	{font}, {size} pt
+	{list} and {last}	{list} e {last}
+	{n} attachments	{n} allegati
+	{n} bookmark titles	{n} titoli di segnalibro
+	{n} comments	{n} commenti
+@plural	{n} image was left as it was (page {p}: {why}).|{n} images were left as they were (page {p}: {why}, …).	{n} immagine è stata lasciata com'era (pagina {p}: {why}).|{n} immagini sono state lasciate com'erano (pagina {p}: {why}, …).
+	{n} lines	{n} righe
+@plural	{n} match|{n} matches	{n} corrispondenza|{n} corrispondenze
+@plural	{n} more message from the form's scripts was left out.|{n} more messages from the form's scripts were left out.	È stato omesso {n} altro messaggio degli script del modulo.|Sono stati omessi altri {n} messaggi degli script del modulo.
+	{n} other metadata streams	{n} altri flussi di metadati
+@plural	{n} page is not a scan.|{n} pages are not scans.	{n} pagina non è una scansione.|{n} pagine non sono scansioni.
+@plural	{n} pasted bookmark points past the last page of this document and has no destination.|{n} pasted bookmarks point past the last page of this document and have no destination.	{n} segnalibro incollato punta oltre l'ultima pagina di questo documento e non ha una destinazione.|{n} segnalibri incollati puntano oltre l'ultima pagina di questo documento e non hanno una destinazione.

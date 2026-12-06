@@ -11,7 +11,7 @@ vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ me: {
   family_name: 'Famiglia', features: { apps: ['gridcraft', 'wordcraft'] },
 }, logout: vi.fn() }) }))
 vi.mock('../src/lib/api', () => ({ get: vi.fn(async () => []) }))
-vi.mock('../src/lib/events', () => ({ useLiveEvents: vi.fn() }))
+vi.mock('../src/lib/events', () => ({ useLiveEvents: vi.fn(), onReadRecovery:()=>()=>{} }))
 vi.mock('../src/lib/native', () => ({ wireNative: vi.fn() }))
 vi.mock('../src/components/Notifications', () => ({ default: () => null }))
 vi.mock('../src/components/Approvals', () => ({ default: () => null }))
@@ -26,7 +26,7 @@ vi.mock('../src/WorkspaceRoutes', () => ({ WorkspaceRoutes: () => {
 
 const dock = () => within(screen.getByRole('navigation', { name: 'Dock delle applicazioni' }))
 const app = (name: string) => dock().getByRole('button', { name, exact: true })
-const region = (name: string) => screen.getByRole('region', { name: `${name}, finestra` })
+const region = (name: string) => screen.queryByRole('region',{name:`${name}, finestra`}) || screen.getByRole('region', { name: `${name==='WordCraft'?'prova.docx':name==='GridCraft'?'foglio.xlsx':name}, finestra` })
 
 beforeEach(() => {
   localStorage.clear()
@@ -106,7 +106,7 @@ describe('window lifecycle', () => {
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Applicazioni' })).getByRole('button', { name: 'GridCraft', exact: true }))
     const initial = region('GridCraft')
     fireEvent.click(within(initial).getByText('Nuovo foglio di prova'))
-    expect(screen.getAllByRole('region', { name: 'GridCraft, finestra' })).toHaveLength(1)
+    expect(screen.getAllByRole('region', { name: 'foglio.xlsx, finestra' })).toHaveLength(1)
     expect(region('GridCraft')).toBe(initial)
     expect(within(initial).getByText('/editor')).toBeTruthy()
     expect(dock().getAllByRole('button', { name: 'GridCraft', exact: true })).toHaveLength(1)
@@ -216,4 +216,21 @@ it('keeps OS fullscreen when restoring an app fullscreen',async()=>{
  fireEvent.click(within(file).getByRole('button',{name:'Torna in finestra'}))
  expect(exit).not.toHaveBeenCalled()
  expect(screen.getByRole('button',{name:'Esci da schermo intero OS'})).toBeTruthy()
+})
+
+it('keeps window ancestors in creation order when focus changes, preserving iframe connections',async()=>{
+ render(<Desktop/>);await act(async()=>{})
+ fireEvent.click(app('Emily'));const first=region('Emily')
+ fireEvent.click(app('File'));const second=region('File')
+ const parent=first.parentElement!
+ const order=()=>Array.from(parent.children).filter(x=>x===first||x===second)
+ expect(order()).toEqual([first,second])
+ fireEvent.click(app('Emily'))
+ expect(order()).toEqual([first,second])
+ expect(Number(first.style.zIndex)).toBeGreaterThan(Number(second.style.zIndex))
+ fireEvent.click(app('Emily'))
+ expect(first.style.display).toBe('none')
+ fireEvent.click(app('Emily'))
+ expect(first.style.display).not.toBe('none')
+ expect(order()).toEqual([first,second])
 })

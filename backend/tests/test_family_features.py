@@ -45,7 +45,7 @@ async def test_lock_passkey_requires_user_verification(admin,monkeypatch):
 
 async def test_appearance_is_personal_and_does_not_reset_tool_preferences(anna,bob):
     assert (await anna.put("/api/auth/prefs",json={"tools_off":["web_search"]})).status_code==200
-    look={"theme":"dark","accent":"green","wallpaper":"forest","lock_after_minutes":15,"desktop_style":"oceano","effects":"reduced"}
+    look={"theme":"dark","accent":"green","wallpaper":"forest","lock_after_minutes":15,"desktop_style":"oceano","effects":"reduced","dock":"bottom"}
     assert (await anna.put("/api/auth/prefs",json={"appearance":look})).status_code==200
     prefs=(await anna.get("/api/auth/me")).json()["prefs"]
     assert prefs["appearance"]==look and prefs["tools_off"]==["web_search"]

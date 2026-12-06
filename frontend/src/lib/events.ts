@@ -43,3 +43,20 @@ export function subscribeLive(handler: Handler): () => void {
   handlers.add(handler); ensure()
   return () => { handlers.delete(handler); if (!handlers.size && source) { stopHeartbeat(); source.close(); source = null } }
 }
+
+export function onReadRecovery(load: () => void) {
+  let timer: number | undefined
+  const resume = () => {
+    if (document.visibilityState === 'hidden') return
+    window.clearTimeout(timer)
+    timer = window.setTimeout(load, 150)
+  }
+  const events = ['online', 'focus', 'pageshow', 'familai:reconnected']
+  events.forEach(name => window.addEventListener(name, resume))
+  document.addEventListener('visibilitychange', resume)
+  return () => {
+    window.clearTimeout(timer)
+    events.forEach(name => window.removeEventListener(name, resume))
+    document.removeEventListener('visibilitychange', resume)
+  }
+}

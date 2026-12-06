@@ -7,7 +7,7 @@ import Notifications from '../src/components/Notifications'
 import { post } from '../src/lib/api'
 const { account } = vi.hoisted(() => ({ account: {role:'admin'} }))
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({me:{user:account}}) }))
-vi.mock('../src/lib/events', () => ({useLiveEvents:vi.fn()}))
+vi.mock('../src/lib/events', () => ({useLiveEvents:vi.fn(),onReadRecovery:()=>()=>{}}))
 vi.mock('../src/lib/api', () => ({del:vi.fn(), post:vi.fn(async()=>({})), get:vi.fn(async(path:string)=>path==='/notifications'?{items:[],unread:0}:{connected:true,channel:'development',offers:{core:{newer:true,tag:'main@test'}}})}))
 afterEach(()=>{cleanup();vi.clearAllMocks()})
 it('shows an update badge and checks the configured channel without installing', async()=>{

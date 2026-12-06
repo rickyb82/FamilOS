@@ -1,8 +1,15 @@
 import AppIcon from "./AppIcon"
 import { useEffect, useRef, useState } from 'react'
 import type { AppEntry } from '../lib/desktop'
+import CloseIcon from './CloseIcon'
 
-export default function AppLauncher({ open, apps, onClose, onOpen }: { open: boolean; apps: AppEntry[]; onClose: () => void; onOpen: (path: string, fresh: boolean) => void }) {
+/**
+ * L'area App: tutte le app della persona. Ognuna porta il badge «Home»: aggiunge l'app alla Home o la toglie
+ * (resta qui), come la libreria app di un telefono.
+ */
+export default function AppLauncher({ open, apps, homeIds, homeable, onToggleHome, onClose, onOpen }: {
+  open: boolean; apps: AppEntry[]; homeIds: Set<string>; homeable: Set<string>; onToggleHome: (id: string) => void; onClose: () => void; onOpen: (path: string, fresh: boolean) => void
+}) {
   const [present, setPresent] = useState(open)
   const [search, setSearch] = useState('')
   const input = useRef<HTMLInputElement>(null)
@@ -37,11 +44,14 @@ export default function AppLauncher({ open, apps, onClose, onOpen }: { open: boo
   if (!open && !present) return null
   return <div className={`os-launchpad-overlay ${open ? 'is-open' : 'is-closing'}`} aria-hidden={!open} data-testid="launchpad-backdrop" onClick={() => closeRef.current()}>
     <section ref={panel} className="os-launchpad" role="dialog" aria-modal="true" aria-label="Applicazioni" onClick={e => e.stopPropagation()}>
-      <header><div><p>IL TUO SPAZIO DI LAVORO</p><h2>Applicazioni</h2></div><button className="os-launchpad-close" onClick={onClose} aria-label="Chiudi applicazioni">×</button></header>
+      <header><div><p>IL TUO SPAZIO DI LAVORO</p><h2>Applicazioni</h2></div><button className="os-launchpad-close" onClick={onClose} aria-label="Chiudi applicazioni"><CloseIcon size={19} square /></button></header>
       <div className="os-launchpad-search"><span aria-hidden="true">⌕</span><input ref={input} placeholder="Cerca un’app…" aria-label="Cerca applicazioni" value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && filtered[0]) onOpen(filtered[0].path, e.shiftKey) }} /></div>
-      <div className="os-launchpad-grid">{filtered.map((app, index) => <button key={app.id} style={{ animationDelay: `${Math.min(index,12)*16}ms` }} onClick={e => onOpen(app.path,e.shiftKey)}><AppIcon app={app}/><span>{app.title}</span></button>)}</div>
+      <div className="os-launchpad-grid">{filtered.map((app, index) => { const inHome = homeIds.has(app.id); return <div className="os-launch-tile" key={app.id} style={{ animationDelay: `${Math.min(index, 12) * 16}ms` }}>
+        <button onClick={e => onOpen(app.path, e.shiftKey)}><AppIcon app={app} /><span>{app.title}</span></button>
+        {homeable.has(app.id) && <button className={`os-launch-home ${inHome ? 'is-on' : ''}`} onClick={() => onToggleHome(app.id)} aria-pressed={inHome} aria-label={inHome ? `Togli ${app.title} dalla Home` : `Aggiungi ${app.title} alla Home`} title={inHome ? 'Nella Home: clic per toglierla (resta qui)' : 'Aggiungi alla Home'}>{inHome ? '✓ Home' : '+ Home'}</button>}
+      </div> })}</div>
       {!filtered.length && <p className="os-launchpad-empty">Nessuna app trovata.</p>}
-      <footer>Seleziona un’app per aprirla · Esc o clic fuori per chiudere</footer>
+      <footer>Seleziona un’app per aprirla · «Home» la mette o la toglie dalla Home · Esc o clic fuori per chiudere</footer>
     </section>
   </div>
 }
