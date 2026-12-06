@@ -232,3 +232,8 @@ La versione30 ripristina come default il profilo SpO₂ dell’APK originale: AU
 Una richiesta CoreBluetooth pendente viene conservata in background. Quando l’app è attiva, una richiesta ferma per30secondi può essere annullata e ricreata, con almeno60secondi fra recuperi per evitare cicli rapidi. Durante il recupero viene cercato il servizio Oura: la riconnessione automatica accetta soltanto l’identificativo dell’anello già associato. Una sua nuova pubblicità Bluetooth può riarmare una richiesta rimasta ferma in background, senza riavviare l’app. Il ripristino ripete servizi, autenticazione e sincronizzazione incrementale; chiavi, associazione, journal e cursori restano conservati.
 
 La verifica tecnica interna `--verify-ring-reconnect-background` provoca una sola disconnessione quando il telefono viene bloccato dopo il collegamento. Il diagnostico conserva soltanto orari di richiesta/ripristino e contatori, senza valori sanitari o credenziali. Il normale avvio non provoca disconnessioni di prova. Il profilo SpO₂ standard resta invariato.
+
+
+## Home: passi delle ultime 24 ore (build 32)
+
+La Home mostra `steps_24h.value`, calcolato da FamilOS sommando gli incrementi acquisiti nell’intervallo mobile `(ora − 24 ore, ora]`. Il totale attraversa la mezzanotte e non dipende dai record ancora in coda sull’iPhone. Quando non ci sono record sincronizzati il valore rimane assente; un totale misurato pari a zero rimane zero. Il Diario conserva l’andamento dei singoli incrementi. L’orario sotto al totale indica il termine dell’intervallo restituito dal server.

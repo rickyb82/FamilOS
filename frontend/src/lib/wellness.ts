@@ -26,6 +26,7 @@ export type DailyEnergy = {date:string; base_kcal:number|null; active_kcal:numbe
 export type SpO2Aggregate = { average:number|null;display_percentage:number|null;minimum:number|null;maximum:number|null;sample_count:number;catalog_count:number;quality_one_count:number;excluded_range_count:number;started_at:number;ended_at:number;quality_prefilter_applied:false;bias_correction_applied:false;live:false }
 export type SpO2Catalog = {sample_count:number;recent_native_outputs:Array<{utc_ms:number;value:number;quality:number}>;latest_sleep:SpO2Aggregate|null;native_quality_preserved:boolean;live:false}
 export type WellnessState = {
+  steps_24h?: {value:number|null;sample_count:number;latest_at:number|null;window_start:number;window_end:number}
   spo2_catalog?: SpO2Catalog
   daily_energy?: DailyEnergy
   server_time: WellnessDate; settings: WellnessSettings

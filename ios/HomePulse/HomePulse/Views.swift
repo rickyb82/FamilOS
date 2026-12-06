@@ -96,7 +96,7 @@ struct HomeView:View {
         LatestMetricCard(title:"Respiro · ultima misura",point:latest("respiratory_rate"),unit:"resp/min",digits:1)
         HStack(alignment:.top,spacing:12){
             LatestMetricCard(title:"Ultimo movimento",point:latest("motion"),unit:"s / record",digits:1)
-            LatestMetricCard(title:"Ultimi passi",point:latest("steps"),unit:"passi / record",digits:0)
+            Steps24hCard(summary:model.serverData["steps_24h"])
         }
         if let active=model.current{Card(title:"Sessione in corso"){Text(active.activityName).font(.title3.bold());TimelineView(.periodic(from:.now,by:1)){context in Text(active.elapsed(at:context.date).durationText).monospacedDigit()};if active.provisional{Text(GymDetection.prompt).font(.subheadline).foregroundStyle(.teal)}}}
         SyncCard(progress:model.transfer)
@@ -104,6 +104,19 @@ struct HomeView:View {
     private func latest(_ metric:String)->ChartPoint?{
         LatestMetricReading.select(metric,bootstrap:model.serverData,points:model.serverPoints(metric=="steps" ? "step_increments":metric))
     }
+}
+struct Steps24hCard:View{
+    let summary:JSONValue
+    var body:some View{Card(title:"Passi · ultime 24 ore"){
+        if let value=summary["value"].number{
+            HStack(alignment:.firstTextBaseline,spacing:5){
+                Text(value,format:.number.precision(.fractionLength(0))).font(.title2.bold()).monospacedDigit()
+                Text("passi").font(.caption).foregroundStyle(.secondary)
+            }.accessibilityElement(children:.combine)
+            Text("Totale sincronizzato nelle ultime 24 ore").font(.caption).foregroundStyle(.secondary)
+            if let end=summary["window_end"].number{Text("Fino al \(romeDate(Date(timeIntervalSince1970:end),pattern:"d MMM · HH:mm"))").font(.caption).foregroundStyle(.secondary)}
+        }else{Text("—").font(.largeTitle);Text("Nessun dato sincronizzato nelle ultime 24 ore").font(.caption).foregroundStyle(.secondary)}
+    }}
 }
 struct LatestMetricCard:View{
     let title:String;let point:ChartPoint?;let unit:String;var digits:Int=1

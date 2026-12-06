@@ -59,7 +59,7 @@ final class HomePulseTests:XCTestCase {
         let root=VStack(spacing:18){Text("ANTEPRIMA · DATI SINTETICI").font(.caption)
             HStack(alignment:.top,spacing:12){LatestMetricCard(title:"Temperatura anello",point:ChartPoint(date:now,value:33.7),unit:"°C");LatestMetricCard(title:"SpO₂ · ultima misura",point:ChartPoint(date:now,value:98),unit:"%",digits:0)}
             LatestMetricCard(title:"Respiro · ultima misura",point:ChartPoint(date:now,value:16.5),unit:"resp/min")
-            HStack(alignment:.top,spacing:12){LatestMetricCard(title:"Ultimo movimento",point:ChartPoint(date:now,value:20),unit:"s / record");LatestMetricCard(title:"Ultimi passi",point:ChartPoint(date:now,value:30),unit:"passi / record",digits:0)}
+            HStack(alignment:.top,spacing:12){LatestMetricCard(title:"Ultimo movimento",point:ChartPoint(date:now,value:20),unit:"s / record");Steps24hCard(summary:.object(["value":.number(1234),"window_end":.number(now.timeIntervalSince1970)]))}
             Spacer()
         }.padding(20).frame(width:390,height:720,alignment:.top).background(Color.black).environment(\.colorScheme,.dark)
         let renderer=ImageRenderer(content:root);renderer.scale=3

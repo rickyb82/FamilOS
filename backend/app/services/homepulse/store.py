@@ -405,7 +405,9 @@ class HomePulseStore:
             processing=db.execute('SELECT * FROM processing WHERE owner_id=?',(owner,)).fetchone()
             sessions=self._sessions(db,owner,now)
             recorded_status=recorded.latest(db,owner)
+            steps=db.execute("SELECT sum(value),count(*),max(t) FROM points WHERE owner_id=? AND kind='steps' AND t>? AND t<=?",(owner,now-86400,now)).fetchone()
         return {'server_time':now,'settings':settings,'latest':latest,'devices':devices,'sessions':sessions,'recorded_cardio':recorded_status,
+                'steps_24h':{'value':steps[0],'sample_count':steps[1],'latest_at':steps[2],'window_start':now-86400,'window_end':now},
                 'allowed_activities':ALLOWED_ACTIVITIES,
                 'active_session':next((s for s in sessions if s['status'] in ('active','paused')),None),
                 'weekly_occurrences':occurrences(settings['weekly_schedule'],now),

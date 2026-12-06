@@ -48,3 +48,23 @@ def test_store_uses_acquired_mets_with_owner_isolation_and_durable_history(tmp_p
     assert 'oura-minute-met' in result['activity_sources']
     assert archive.daily_energy('unknown')['active_kcal'] is None
     assert HomePulseStore(archive.base).daily_energy('a')['active_kcal']==result['active_kcal']
+
+
+def test_home_steps_use_rolling_24_hours_acquisition_window(tmp_path,monkeypatch):
+    now=datetime(2026,12,6,0,30,tzinfo=ZoneInfo('Europe/Rome')).timestamp()
+    monkeypatch.setattr('app.services.homepulse.store.time.time',lambda:now)
+    archive=HomePulseStore(tmp_path/'steps')
+    with archive.connection(True) as db:
+        for index,(owner,age,value) in enumerate([
+            ('a',86401,500),('a',86400,500),('a',86399,100),
+            ('a',3600,200),('a',0,7),('a',-1,900),('b',0,999),('zero',0,0)
+        ]):
+            db.execute('INSERT INTO points(owner_id,kind,t,value,source,quality,metadata,identity) VALUES(?,?,?,?,?,?,?,?)',
+                       (owner,'steps',now-age,value,'oura-activity-history',None,'{}',str(index)))
+    result=archive.state('a')['steps_24h']
+    assert result=={'value':307,'sample_count':3,'latest_at':now,'window_start':now-86400,'window_end':now}
+    assert archive.state('a')['latest']['steps']['value']==900
+    assert archive.state('missing')['steps_24h']['value'] is None
+    assert archive.state('zero')['steps_24h']['value']==0
+    # The chart continues to expose increments, rather than the Home aggregate.
+    assert [point['v'] for point in archive.diary_analysis('a',24)['step_increments']]==[500,100,200,7]
