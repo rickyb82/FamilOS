@@ -57,6 +57,12 @@ import UIKit
     private var writeCharacteristic:CBCharacteristic?;private var notifyCharacteristic:CBCharacteristic?
     private var connectionTimeout:Task<Void,Never>?;private var connectionFailure:String?
     private var systemReconnectPending=false
+    private var reconnectWindow=RingReconnectWindow()
+    private var recoveryScanning=false;private var recoveryCancellationPending=false
+    private var automaticRecoveryCount=0
+    private var nextConnectionCheckAt=Date.distantPast
+    private var reconnectVerificationArmed=ProcessInfo.processInfo.arguments.contains("--verify-ring-reconnect-background")
+    private var reconnectVerificationRequestedAt:Date?;private var reconnectVerificationRestoredAt:Date?
     private var lastHistoryReadAt:Date?
     private var reconnectTask:Task<Void,Never>?;private var reconnectGeneration=UUID();private var reconnectFailures=0;private var reconnectAt:Date?
     private var desired=false;private var authenticating=false;private var pairingAttempt=false
@@ -79,46 +85,79 @@ import UIKit
     }
     var hasOwnerKey:Bool {guard let id=logicalRing else{return false};return SecureStore.read("ring.\(id)")?.count==16}
     var hasPendingConnection:Bool{desired && !ready}
-    func scan(){guard central.state == .poweredOn else{status="Attiva il Bluetooth sull’iPhone";return};guard hasOwnerKey else{status="Attendi l’associazione dell’anello da FamilOS";return};devices=[];central.scanForPeripherals(withServices:[CBUUID(string:OuraWire.service)],options:nil);status="Ricerca anello…";Task{try? await Task.sleep(nanoseconds:15_000_000_000);central.stopScan()}}
+    func scan(){guard central.state == .poweredOn else{status="Attiva il Bluetooth sull’iPhone";return};guard hasOwnerKey else{status="Attendi l’associazione dell’anello da FamilOS";return};devices=[];central.scanForPeripherals(withServices:[CBUUID(string:OuraWire.service)],options:nil);status="Ricerca anello…";Task{try? await Task.sleep(nanoseconds:15_000_000_000);if !recoveryScanning{central.stopScan()}}}
     func connect(_ device:CBPeripheral,delay:TimeInterval=0,chargeCheck:Bool=false){
         guard hasOwnerKey else{status="Credenziale anello non ancora configurata";return}
-        if !desired{desired=true;UserDefaults.standard.set(true,forKey:"ringWantsConnection")}
+        if !desired{desired=true;reconnectWindow.reset();UserDefaults.standard.set(true,forKey:"ringWantsConnection")}
         peripheral=device;device.delegate=self
-        if systemReconnectPending{status="Ricollegamento automatico gestito da iOS";writeBatteryDiagnostic();return}
-        guard device.state != .connecting else{
-            if !foreground{
-                // A native pending request survives suspension. Do not attach
-                // a process timer that later cancels it while out of range.
+        if connected{
+            if !ready{reconnectWindow.requested(at:Date());if foreground && connectionTimeout==nil{watchConnection(device,delay:0)}}
+            return
+        }
+        reconnectWindow.requested(at:Date(),delay:delay)
+        if systemReconnectPending && device.state != .connecting{systemReconnectPending=false}
+        if systemReconnectPending || device.state == .connecting{
+            startRecoveryScan()
+            status="Ricollegamento automatico gestito da iOS"
+            if foreground{if connectionTimeout==nil{watchConnection(device,delay:delay)}}else{
                 connectionTimeout?.cancel();connectionTimeout=nil;systemReconnectPending=true
-                status="Ricollegamento automatico gestito da iOS";writeBatteryDiagnostic();return
             }
-            // iOS can restore an outstanding connect after an app update.
-            // It has no process-owned timeout yet; reusing it without a
-            // watchdog left the UI in Connecting indefinitely.
-            status="Connessione…";if connectionTimeout==nil && !systemReconnectPending{watchConnection(device,delay:delay)}
             writeBatteryDiagnostic();return
         }
         if device.state == .disconnecting{desired=true;peripheral=device;scheduleReconnect(after:5);return}
         cancelReconnect()
         connectionTimeout?.cancel();connectionFailure=nil
         waitingForChargeCheck=chargeCheck
-        central.stopScan()
+        if !recoveryScanning{central.stopScan()}
         if UserDefaults.standard.string(forKey:"ringPeripheral") != device.identifier.uuidString{UserDefaults.standard.set(device.identifier.uuidString,forKey:"ringPeripheral")}
         var options:[String:Any]=[CBConnectPeripheralOptionNotifyOnDisconnectionKey:false,
                                  CBConnectPeripheralOptionEnableAutoReconnect:!chargeCheck]
         if delay>0{options[CBConnectPeripheralOptionStartDelayKey]=NSNumber(value:delay)}
         status=chargeCheck ? "Monitoraggio carica · prossimo controllo Bluetooth programmato":"Connessione…"
-        if device.state == .connected{centralManager(central,didConnect:device);return}
+        // Even a peripheral connected system-wide must be connected locally
+        // to this central before services and notifications can be used.
         central.connect(device,options:options)
         if !foreground && !chargeCheck{
             // The request and its optional start delay belong to CoreBluetooth.
             // It can complete without keeping our process awake.
             systemReconnectPending=true;status="Ricollegamento automatico gestito da iOS"
         }else{watchConnection(device,delay:delay)}
-        writeBatteryDiagnostic()
+        startRecoveryScan();writeBatteryDiagnostic()
     }
     private func watchConnection(_ device:CBPeripheral,delay:TimeInterval){
-        connectionTimeout=Task{try? await Task.sleep(nanoseconds:UInt64((delay+30)*1_000_000_000));guard !Task.isCancelled,peripheral===device,!connected,!systemReconnectPending else{return};connectionTimeout=nil;connectionFailure="Collegamento non completato. Riprovo automaticamente.";lastConnectionError=connectionFailure;status=connectionFailure!;central.cancelPeripheralConnection(device);scheduleReconnect(after:5);writeBatteryDiagnostic()}
+        guard foreground else{return}
+        connectionTimeout?.cancel()
+        connectionTimeout=Task{[weak self] in
+            try? await Task.sleep(nanoseconds:UInt64((delay+30)*1_000_000_000))
+            guard !Task.isCancelled,let self,self.foreground,self.peripheral===device,!self.ready else{return}
+            self.connectionTimeout=nil;self.restartPendingConnection(knownRingAdvertised:false)
+        }
+    }
+    private func startRecoveryScan(){
+        guard desired,!ready,central.state == .poweredOn,!recoveryScanning else{return}
+        recoveryScanning=true
+        central.scanForPeripherals(withServices:[CBUUID(string:OuraWire.service)],options:nil)
+    }
+    private func restartPendingConnection(knownRingAdvertised:Bool){
+        guard desired,!ready,central.state == .poweredOn,let peripheral,
+              reconnectWindow.reserveRestart(at:Date(),foreground:foreground,knownRingAdvertised:knownRingAdvertised) else{return}
+        automaticRecoveryCount+=1;systemReconnectPending=false;cancelReconnect()
+        connectionTimeout?.cancel();connectionTimeout=nil
+        connectionFailure=nil;lastConnectionError=nil
+        status="Recupero automatico del collegamento…";startRecoveryScan()
+        if peripheral.state == .disconnected{connect(peripheral);return}
+        recoveryCancellationPending=true
+        central.cancelPeripheralConnection(peripheral)
+        writeBatteryDiagnostic()
+    }
+    private func maintainConnection(){
+        guard desired,!ready,central.state == .poweredOn,Date()>=nextConnectionCheckAt else{return}
+        nextConnectionCheckAt=Date().addingTimeInterval(5)
+        if peripheral==nil,let text=UserDefaults.standard.string(forKey:"ringPeripheral"),let id=UUID(uuidString:text){peripheral=central.retrievePeripherals(withIdentifiers:[id]).first;peripheral?.delegate=self}
+        startRecoveryScan()
+        guard !recoveryCancellationPending,let peripheral else{return}
+        if foreground{restartPendingConnection(knownRingAdvertised:false)}
+        if !recoveryCancellationPending,!connected,reconnectTask==nil{connect(peripheral)}
     }
     func setOperatingMode(_ mode:RingOperatingMode){
         guard desiredOperatingMode != mode else{return}
@@ -160,6 +199,17 @@ import UIKit
     func setForeground(_ active:Bool){
         let opened=active && !foreground
         foreground=active
+        if !active{connectionTimeout?.cancel();connectionTimeout=nil}
+        if !active,reconnectVerificationArmed,ready,let peripheral{
+            reconnectVerificationArmed=false
+            let prefix="--reconnect-verification-run="
+            let run=ProcessInfo.processInfo.arguments.first(where:{$0.hasPrefix(prefix)}).map{String($0.dropFirst(prefix.count))} ?? "single-run"
+            if UserDefaults.standard.string(forKey:"reconnectVerification.completedRun") != run{
+                UserDefaults.standard.set(run,forKey:"reconnectVerification.completedRun")
+                reconnectVerificationRequestedAt=Date();writeBatteryDiagnostic()
+                central.cancelPeripheralConnection(peripheral)
+            }
+        }
         if opened{nextHistoryAt = .distantPast;nextBatteryAt = .distantPast;if ready{maintenance()}}
         if opened,desired,!connected,let peripheral,central.state == .poweredOn{connect(peripheral)}
         if active,waitingForChargeCheck,let peripheral{
@@ -176,7 +226,7 @@ import UIKit
         return true
     }
     private func finishOperation(){busy=false;_ = scheduleChargingCheck();writeBatteryDiagnostic();onIdle?()}
-    func disconnect(){systemReconnectPending=false;cancelReconnect();reconnectFailures=0;connectionTimeout?.cancel();connectionFailure=nil;chargeWakeDelay=nil;waitingForChargeCheck=false;desired=false;UserDefaults.standard.set(false,forKey:"ringWantsConnection")
+    func disconnect(){reconnectWindow.reset();recoveryScanning=false;recoveryCancellationPending=false;central.stopScan();systemReconnectPending=false;cancelReconnect();reconnectFailures=0;connectionTimeout?.cancel();connectionFailure=nil;chargeWakeDelay=nil;waitingForChargeCheck=false;desired=false;UserDefaults.standard.set(false,forKey:"ringWantsConnection")
         guard let peripheral else{return}
         guard ready,!busy else{ready=false;central.cancelPeripheralConnection(peripheral);return}
         busy=true;Task{defer{ready=false;busy=false;central.cancelPeripheralConnection(peripheral)}
@@ -185,7 +235,14 @@ import UIKit
         }
     }
     func centralManagerDidUpdateState(_ central:CBCentralManager){
-        if central.state != .poweredOn {systemReconnectPending=false;status=central.state == .unauthorized ? "Autorizza Bluetooth nelle impostazioni":"Bluetooth non disponibile";return}
+        if central.state != .poweredOn {
+            systemReconnectPending=false;recoveryScanning=false;recoveryCancellationPending=false;reconnectWindow.reset()
+            connected=false;ready=false;busy=false;authenticating=false;packetSession=UUID()
+            connectionTimeout?.cancel();connectionTimeout=nil;historyPollTask?.cancel();historyPollTask=nil
+            writeCharacteristic=nil;notifyCharacteristic=nil
+            failWaiter(AppError.message("Bluetooth non disponibile"))
+            status=central.state == .unauthorized ? "Autorizza Bluetooth nelle impostazioni":"Bluetooth non disponibile";return
+        }
         if desired,hasOwnerKey {
             if peripheral==nil,let text=UserDefaults.standard.string(forKey:"ringPeripheral"),let id=UUID(uuidString:text){peripheral=central.retrievePeripherals(withIdentifiers:[id]).first;peripheral?.delegate=self}
             if let peripheral{connect(peripheral)}
@@ -193,12 +250,18 @@ import UIKit
     }
     func centralManager(_ central:CBCentralManager,willRestoreState dict:[String:Any]){
         logicalRing=UserDefaults.standard.string(forKey:"ringLogicalID")
-        if let values=dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral],let p=values.first {peripheral=p;p.delegate=self;desired=true;if p.state == .connected {connected=true;p.discoverServices([CBUUID(string:OuraWire.service)])}}
+        if let values=dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral],let p=values.first {peripheral=p;p.delegate=self;desired=true;if p.state == .connected {connected=true;reconnectWindow.requested(at:Date());p.discoverServices([CBUUID(string:OuraWire.service)]);watchConnection(p,delay:0)}}
     }
-    func centralManager(_ central:CBCentralManager,didDiscover peripheral:CBPeripheral,advertisementData:[String:Any],rssi RSSI:NSNumber){if !devices.contains(where:{$0.identifier==peripheral.identifier}){devices.append(peripheral)}}
+    func centralManager(_ central:CBCentralManager,didDiscover peripheral:CBPeripheral,advertisementData:[String:Any],rssi RSSI:NSNumber){
+        if !devices.contains(where:{$0.identifier==peripheral.identifier}){devices.append(peripheral)}
+        guard desired,recoveryScanning,!ready,UserDefaults.standard.string(forKey:"ringPeripheral")==peripheral.identifier.uuidString else{return}
+        self.peripheral=peripheral;peripheral.delegate=self
+        if !recoveryCancellationPending{restartPendingConnection(knownRingAdvertised:true)}
+        if !recoveryCancellationPending,!connected,reconnectTask==nil{connect(peripheral)}
+    }
     func centralManager(_ central:CBCentralManager,didConnect peripheral:CBPeripheral){
         guard desired else{central.cancelPeripheralConnection(peripheral);return}
-        systemReconnectPending=false;cancelReconnect();reconnectFailures=0;connectionTimeout?.cancel();connectionFailure=nil;lastConnectionError=nil;waitingForChargeCheck=false;connected=true;ready=false;pairingAttempt=false;packetSession=UUID();packetJournal.reset();peripheral.delegate=self;peripheral.discoverServices([CBUUID(string:OuraWire.service)]);status="Verifica servizi anello…"
+        systemReconnectPending=false;recoveryCancellationPending=false;reconnectWindow.reset();recoveryScanning=false;central.stopScan();cancelReconnect();reconnectFailures=0;connectionTimeout?.cancel();connectionFailure=nil;lastConnectionError=nil;waitingForChargeCheck=false;connected=true;ready=false;pairingAttempt=false;packetSession=UUID();packetJournal.reset();peripheral.delegate=self;reconnectWindow.requested(at:Date());peripheral.discoverServices([CBUUID(string:OuraWire.service)]);status="Verifica servizi anello…";watchConnection(peripheral,delay:0)
     }
     func centralManager(_ central:CBCentralManager,didFailToConnect peripheral:CBPeripheral,error:Error?){connectionFailure=error.map{"Connessione non riuscita: \($0.localizedDescription)"};lastConnectionError=connectionFailure;lost(failedToConnect:true)}
     func centralManager(_ central:CBCentralManager,didDisconnectPeripheral peripheral:CBPeripheral,error:Error?){lost()}
@@ -207,11 +270,17 @@ import UIKit
         lost(systemReconnecting:isReconnecting)
     }
     private func lost(systemReconnecting:Bool=false,failedToConnect:Bool=false){
+        let recovering=recoveryCancellationPending;recoveryCancellationPending=false
         systemReconnectPending=systemReconnecting && desired
+        if desired{reconnectWindow.requested(at:Date())}else{reconnectWindow.reset()}
         historyPollTask?.cancel();historyPollTask=nil
         let scheduledDelay=chargeWakeDelay;chargeWakeDelay=nil;packetSession=UUID()
         connectionTimeout?.cancel();connectionTimeout=nil;connected=false;ready=false;writeCharacteristic=nil;notifyCharacteristic=nil;busy=false;authenticating=false
         failWaiter(AppError.message("Collegamento anello interrotto"));status=connectionFailure ?? "Anello scollegato"
+        if recovering,desired,central.state == .poweredOn,let peripheral{
+            systemReconnectPending=false;connect(peripheral,delay:1);return
+        }
+        startRecoveryScan()
         // iOS owns this pending reconnect even while the process is suspended.
         // An app timer must not cancel or duplicate the system's request.
         if systemReconnectPending,scheduledDelay==nil{
@@ -360,6 +429,8 @@ import UIKit
             // Authenticated transport remains usable even if an optional feature
             // rejects setup. Keep its error visible and its pending stop durable.
             authenticating=false;ready=true
+            reconnectWindow.reset();recoveryScanning=false;central.stopScan()
+            if reconnectVerificationRequestedAt != nil{reconnectVerificationRestoredAt=Date()}
             let sportKey=sportKey
             exerciseStep="handshake_restore"
             let control=try await store.perform({$0.load(SportControl.self,key:sportKey)})
@@ -550,6 +621,7 @@ import UIKit
         status="Collegato · recupero dello storico in corso";return true
     }
     func maintenance(){
+        maintainConnection()
         let now=Date()
         if scheduleChargingCheck(){return}
         let modeDue=operatingModeDirty && now>=nextOperatingModeAt
@@ -587,6 +659,11 @@ import UIKit
         var value:[String:JSONValue]=["at":.number(Date().timeIntervalSince1970),"status":.string(batteryStatus),"ring_status":.string(status),"connected":.bool(connected),"ready":.bool(ready),"busy":.bool(busy),"foreground":.bool(foreground),"waiting_for_charge_check":.bool(waitingForChargeCheck),"bluetooth_state":.number(Double(central?.state.rawValue ?? -1)),"peripheral_state":.number(Double(peripheral?.state.rawValue ?? -1))]
         value["operating_mode"] = .string(desiredOperatingMode.rawValue)
         value["system_reconnect_pending"] = .bool(systemReconnectPending)
+        value["recovery_scanning"] = .bool(recoveryScanning)
+        value["automatic_recovery_count"] = .number(Double(automaticRecoveryCount))
+        if let at=reconnectWindow.startedAt{value["connection_pending_since"] = .number(at.timeIntervalSince1970)}
+        if let at=reconnectVerificationRequestedAt{value["reconnect_verification_requested_at"] = .number(at.timeIntervalSince1970)}
+        if let at=reconnectVerificationRestoredAt{value["reconnect_verification_restored_at"] = .number(at.timeIntervalSince1970)}
         value["next_history_check_at"] = .number(nextHistoryAt.timeIntervalSince1970)
         if let lastHistoryReadAt{value["last_history_attempt_at"] = .number(lastHistoryReadAt.timeIntervalSince1970)}
         value["operating_mode_pending"] = .bool(operatingModeDirty)

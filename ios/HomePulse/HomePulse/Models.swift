@@ -272,6 +272,18 @@ enum RingReconnectPolicy {
         [5.0,10,20,30,60][max(1,min(5,consecutiveFailures))-1]
     }
 }
+/// A pending OS connection must be preserved while suspended; a stale one can
+/// be replaced in foreground or when the known ring advertises again.
+struct RingReconnectWindow {
+    private(set) var startedAt:Date?
+    private(set) var nextRestartAt=Date.distantPast
+    mutating func requested(at now:Date,delay:TimeInterval=0){if startedAt==nil{startedAt=now.addingTimeInterval(delay)}}
+    mutating func reset(){startedAt=nil;nextRestartAt = .distantPast}
+    mutating func reserveRestart(at now:Date,foreground:Bool,knownRingAdvertised:Bool)->Bool{
+        guard foreground || knownRingAdvertised,let startedAt,now.timeIntervalSince(startedAt)>=(foreground ? 30:45),now>=nextRestartAt else{return false}
+        self.startedAt=now;nextRestartAt=now.addingTimeInterval(60);return true
+    }
+}
 /// Refreshes the server's processed sleep results without running inference or
 /// retaining a second sleep archive on the phone. BLE uploads run separately.
 struct SleepRefreshSchedule {

@@ -225,3 +225,10 @@ Il recupero di una connessione persa in background registra subito la richiesta 
 
 
 La versione30 ripristina come default il profilo SpO₂ dell’APK originale: AUTO persistente, ciclo1minuto, duty100%, attesa iniziale3minuti, LED30/24, integrazioni0/0, irMode0 e HFM0 sul formato v3. Il ciclo5 era un’impostazione sperimentale, non una frequenza di risultati validi verificata. La cache cambia soltanto dopo ACK e i parametri uguali non vengono riscritti a ogni ritorno in AUTO. Le scelte di ciclo salvate esplicitamente restano tra le opzioni sperimentali, con un pulsante per ripristinare lo standard. I fallback dell’APK non sono una lettura della configurazione cloud di uno specifico account Oura.
+
+
+## Recupero automatico della connessione (versione31)
+
+Una richiesta CoreBluetooth pendente viene conservata in background. Quando l’app è attiva, una richiesta ferma per30secondi può essere annullata e ricreata, con almeno60secondi fra recuperi per evitare cicli rapidi. Durante il recupero viene cercato il servizio Oura: la riconnessione automatica accetta soltanto l’identificativo dell’anello già associato. Una sua nuova pubblicità Bluetooth può riarmare una richiesta rimasta ferma in background, senza riavviare l’app. Il ripristino ripete servizi, autenticazione e sincronizzazione incrementale; chiavi, associazione, journal e cursori restano conservati.
+
+La verifica tecnica interna `--verify-ring-reconnect-background` provoca una sola disconnessione quando il telefono viene bloccato dopo il collegamento. Il diagnostico conserva soltanto orari di richiesta/ripristino e contatori, senza valori sanitari o credenziali. Il normale avvio non provoca disconnessioni di prova. Il profilo SpO₂ standard resta invariato.
