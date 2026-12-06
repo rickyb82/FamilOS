@@ -114,7 +114,7 @@ it('hides an expired pairing QR and disables copying its code', async () => {
   expect(within(dialog).getByRole('button', { name: 'Copia codice' })).toHaveProperty('disabled', true)
 })
 
-it('marks calorie aggregates unavailable without estimated duration and shows steps as an increment', async () => {
+it('marks calorie aggregates unavailable without estimated duration and keeps missing steps unknown', async () => {
   const state = fixture()
   state.active_session = { id: 'active', activity_name: 'Libero', started_at: Date.now() / 1000 - 60, active_seconds: 60, status: 'active', stats: { gross_kcal: 0, net_kcal: 0, estimated_seconds: 0, unestimated_seconds: 60 } }
   vi.mocked(wellness.state).mockResolvedValue(state)
@@ -122,7 +122,8 @@ it('marks calorie aggregates unavailable without estimated duration and shows st
   await screen.findByText(/Nessun intervallo stimabile per ora/)
   const card = screen.getByText('Energia della sessione').closest('section')!
   expect([...card.querySelectorAll('.wl-energy strong')].map(node => node.textContent)).toEqual(['—', '—'])
-  expect(screen.getByText('Incremento nell’ultimo record')).toBeTruthy()
+  expect(screen.getByText('Passi · ultime 24 ore')).toBeTruthy()
+  expect(screen.getByText('Nessun dato sincronizzato nelle ultime 24 ore')).toBeTruthy()
 })
 
 it('suppresses a recent but invalid contact reading and preserves the historical plot', async () => {
@@ -222,4 +223,18 @@ it('shows the latest SpO2 sample in Home even when an older sleep average exists
   expect(within(card).queryByText('91')).toBeNull()
   expect(within(card).getByText('Ultimo campione elaborato · ora di acquisizione')).toBeTruthy()
   expect(screen.queryByText('SpO₂ · media sonno')).toBeNull()
+})
+
+
+it('shows the server rolling 24-hour steps total instead of the last increment', async () => {
+  const data=fixture(), now=Date.now()/1000
+  data.latest.steps={value:7,utc_ms:now*1000}
+  data.steps_24h={value:1234,sample_count:50,latest_at:now-5,window_start:now-86400,window_end:now}
+  vi.mocked(wellness.state).mockResolvedValue(data)
+  render(<Wellness />)
+  const heading=await screen.findByText('Passi · ultime 24 ore')
+  const card=heading.closest('.wl-sensor')!
+  expect(within(card as HTMLElement).getByText(/1[.\s]?234/)).toBeTruthy()
+  expect(within(card as HTMLElement).queryByText('7')).toBeNull()
+  expect(within(card as HTMLElement).getByText('Totale sincronizzato nelle ultime 24 ore')).toBeTruthy()
 })
