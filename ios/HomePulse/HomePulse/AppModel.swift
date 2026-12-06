@@ -490,6 +490,16 @@ struct AppArchiveSnapshot:Sendable {
     }
 
 }
+enum LatestMetricReading {
+    static func select(_ metric:String,bootstrap:JSONValue,points:[ChartPoint],now:Date=Date())->ChartPoint?{
+        let latest=bootstrap["latest"][metric]
+        var candidates=points.filter{$0.value.isFinite && $0.date.timeIntervalSince1970.isFinite && $0.date<=now.addingTimeInterval(5)}
+        if let value=latest["value"].number,let time=latest["captured_at"].number ?? latest["utc_ms"].number.map({$0/1000}),value.isFinite,time.isFinite,time<=now.timeIntervalSince1970+5{
+            candidates.append(ChartPoint(date:Date(timeIntervalSince1970:time),value:value,source:latest["source"].string))
+        }
+        return candidates.max{$0.date<$1.date}
+    }
+}
 struct ChartPoint:Identifiable,Sendable {var date:Date;var value:Double;var segment:Int?=nil;var source:String?=nil;var warning:Bool=false;var id:String{"\(date.timeIntervalSince1970.bitPattern)-\(value.bitPattern)"}}
 struct HeartTrendBucket:Identifiable {
     let point:ChartPoint;let low:Double;let high:Double;let count:Int;let segment:Int

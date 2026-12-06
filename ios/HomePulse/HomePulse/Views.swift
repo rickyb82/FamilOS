@@ -90,30 +90,32 @@ struct HomeView:View {
         SelectedCardioCard(ring:model.ring,recorded:model.recorded)
         DailyEnergyCard()
         HStack(alignment:.top,spacing:12){
-            Card(title:"Temperatura anello"){
-                let values=model.serverPoints("temperature")
-                if let point=values.last{Text(point.value,format:.number.precision(.fractionLength(2)))+Text(" °C");Text(point.date,style:.relative).font(.caption).foregroundStyle(.secondary)}
-                else if let value=model.metrics.temperatureC{Text(String(format:"%.2f °C",value)).font(.title2.bold());Text("Sensore 1 · storico\nOra anello non risolta").font(.caption).foregroundStyle(.secondary)}else{Text("—").font(.largeTitle);Text("In attesa dello storico").font(.caption)}
-            }
-            Card(title:model.serverData["spo2_catalog"]["latest_sleep"]["display_percentage"].number == nil ? "SpO₂ · ultima misura":"SpO₂ · media sonno"){
-                let summary=model.serverData["spo2_catalog"]["latest_sleep"]
-                if let average=summary["display_percentage"].number,let end=summary["ended_at"].number{
-                    Text(String(format:"%.0f %%",average)).font(.title2.bold())
-                    Text("Sonno del \(Date(timeIntervalSince1970:end).formatted(.dateTime.day().month()))").font(.caption).foregroundStyle(.secondary)
-                }else if let point=model.serverPoints("spo2").last{Text(String(format:"%.0f %%",point.value)).font(.title2.bold());Text("Misurata il \(point.date.formatted(.dateTime.day().month().hour().minute()))").font(.caption).foregroundStyle(.secondary)}else{Text("—").font(.largeTitle);Text("In attesa di campioni elaborati").font(.caption).foregroundStyle(.secondary)}
-            }
+            LatestMetricCard(title:"Temperatura anello",point:latest("temperature"),unit:"°C",digits:1)
+            LatestMetricCard(title:"SpO₂ · ultima misura",point:latest("spo2"),unit:"%",digits:0)
         }
-        Card(title:"Respirazione storica"){
-            if let point=model.serverPoints("respiratory_rate").last{Text("\(point.value,specifier:"%.1f") respiri/min").font(.title2.bold());Text(point.date,style:.relative).font(.caption).foregroundStyle(.secondary)}else{Text("—").font(.largeTitle);Text("In attesa di misure elaborate dall’anello").font(.caption).foregroundStyle(.secondary)}
-        }
-        Card(title:"Movimento e passi"){
-            HStack{metric(model.serverData["daily_energy"]["steps_in_records"].number == nil ? "Passi da sincronizzare":"Passi oggi",model.serverData["daily_energy"]["steps_in_records"].number.map{String(Int($0))} ?? model.metrics.steps.map(String.init) ?? "—");Spacer();metric("Ultimo movimento",model.serverData["latest"]["motion"]["value"].number.map{"\(Int($0)) s"} ?? model.metrics.motionSeconds.map{"\($0) s"} ?? "—")}
-            Text("Dati storici dell’anello. Non rappresentano pedalate o cadenza.").font(.caption).foregroundStyle(.secondary)
+        LatestMetricCard(title:"Respiro · ultima misura",point:latest("respiratory_rate"),unit:"resp/min",digits:1)
+        HStack(alignment:.top,spacing:12){
+            LatestMetricCard(title:"Ultimo movimento",point:latest("motion"),unit:"s / record",digits:1)
+            LatestMetricCard(title:"Ultimi passi",point:latest("steps"),unit:"passi / record",digits:0)
         }
         if let active=model.current{Card(title:"Sessione in corso"){Text(active.activityName).font(.title3.bold());TimelineView(.periodic(from:.now,by:1)){context in Text(active.elapsed(at:context.date).durationText).monospacedDigit()};if active.provisional{Text(GymDetection.prompt).font(.subheadline).foregroundStyle(.teal)}}}
         SyncCard(progress:model.transfer)
     }.padding()}.navigationTitle("Home Pulse").navigationBarTitleDisplayMode(.inline).background(Color.black)}}
-    func metric(_ title:String,_ value:String)->some View{VStack(alignment:.leading){Text(value).font(.title2.bold()).monospacedDigit();Text(title).font(.caption).foregroundStyle(.secondary)}}
+    private func latest(_ metric:String)->ChartPoint?{
+        LatestMetricReading.select(metric,bootstrap:model.serverData,points:model.serverPoints(metric=="steps" ? "step_increments":metric))
+    }
+}
+struct LatestMetricCard:View{
+    let title:String;let point:ChartPoint?;let unit:String;var digits:Int=1
+    var body:some View{Card(title:title){
+        if let point{
+            HStack(alignment:.firstTextBaseline,spacing:5){
+                Text(point.value,format:.number.precision(.fractionLength(0...digits))).font(.title2.bold()).monospacedDigit()
+                Text(unit).font(.caption).foregroundStyle(.secondary)
+            }.accessibilityElement(children:.combine)
+            Text("Misurata il \(romeDate(point.date,pattern:"d MMM yyyy · HH:mm:ss"))").font(.caption).foregroundStyle(.secondary)
+        }else{Text("—").font(.largeTitle);Text("In attesa di campioni elaborati").font(.caption).foregroundStyle(.secondary)}
+    }}
 }
 struct DailyEnergyCard:View{
     @EnvironmentObject var model:AppModel

@@ -208,3 +208,18 @@ it('restores the primary heart reading when it is newer than the separately pres
   await waitFor(() => expect(container.querySelector('.wl-heart-value strong')?.textContent).toBe('90'))
   expect(screen.queryByText(/Ultima lettura fuori dall’intervallo di visualizzazione/)).toBeNull()
 })
+
+
+it('shows the latest SpO2 sample in Home even when an older sleep average exists', async () => {
+  const data=fixture(),t=Date.now()/1000-60
+  data.latest.spo2={value:98,captured_at:t,utc_ms:t*1000,source:'oura-ecore'}
+  data.spo2_catalog={sample_count:3,recent_native_outputs:[],latest_sleep:{display_percentage:91,ended_at:t-20000}} as any
+  vi.mocked(wellness.state).mockResolvedValue(data)
+  render(<Wellness />)
+  const label=await screen.findByText('SpO₂ · ultima misura')
+  const card=label.closest('.wl-sensor') as HTMLElement
+  expect(within(card).getByText('98')).toBeTruthy()
+  expect(within(card).queryByText('91')).toBeNull()
+  expect(within(card).getByText('Ultimo campione elaborato · ora di acquisizione')).toBeTruthy()
+  expect(screen.queryByText('SpO₂ · media sonno')).toBeNull()
+})
