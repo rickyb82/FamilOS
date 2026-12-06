@@ -1,8 +1,36 @@
 import XCTest
+import SwiftUI
+import UIKit
 import SQLite3
 @testable import HomePulse
 
 final class HomePulseTests:XCTestCase {
+    @MainActor func testNativeCardioAndSleepPreviewRenders()async throws{
+        let origin=Date(timeIntervalSince1970:1700000000)
+        let points=(0..<25).map{ChartPoint(date:origin.addingTimeInterval(Double($0)*300),value:75+sin(Double($0)/3)*8,source:"oura-ordinary-history")}
+        let phases=String(repeating:"1111111122222222333322224444222233332222",count:8)
+        let period=SleepPeriod(.object(["id":.string("synthetic-preview"),"started_at":.number(1700000000),"ended_at":.number(1700000000+Double(phases.count)*30),"time_in_bed_seconds":.number(Double(phases.count)*30),"time_zone_minutes":.number(60),"phases_30_seconds":.string(phases)]))!
+        let root=VStack(alignment:.leading,spacing:22){Text("ANTEPRIMA · DATI SINTETICI").font(.caption);Text("Battito").font(.title2.bold());HeartHistoryChart(points:points);Text("Fasi del sonno").font(.title2.bold());SleepStageTimeline(period:period);Spacer()}.padding(20).background(Color(uiColor:.systemBackground)).environment(\.colorScheme,.dark)
+        let controller=UIHostingController(rootView:root)
+        let window=UIWindow(frame:CGRect(x:0,y:0,width:390,height:950));window.overrideUserInterfaceStyle = .dark;window.rootViewController=controller;window.makeKeyAndVisible();defer{window.isHidden=true}
+        controller.view.frame=window.bounds;controller.view.setNeedsLayout();controller.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds:300_000_000)
+        var rendered=false
+        let image=UIGraphicsImageRenderer(bounds:window.bounds).image{_ in rendered=controller.view.drawHierarchy(in:window.bounds,afterScreenUpdates:true)}
+        XCTAssertTrue(rendered)
+        let attachment=XCTAttachment(image:image);attachment.name="native-cardio-sleep-preview";attachment.lifetime = .keepAlways;add(attachment)
+    }
+    func testHeartTrendRetainsRealCentralSamplesAndRanges(){
+        let origin=Date(timeIntervalSince1970:1700000000)
+        var points=(0..<1000).map{ChartPoint(date:origin.addingTimeInterval(Double($0)),value:Double(70+$0%7))}
+        points[123].value=200;points[124].value=40
+        let buckets=HeartTrend.buckets(points,start:origin,end:origin.addingTimeInterval(1000),columns:10)
+        XCTAssertEqual(buckets.count,10);XCTAssertEqual(buckets.map(\.count).reduce(0,+),1000)
+        XCTAssertEqual(buckets.map(\.low).min(),40);XCTAssertEqual(buckets.map(\.high).max(),200)
+        XCTAssertTrue(buckets.allSatisfy{cell in points.contains{$0.date==cell.point.date && $0.value==cell.point.value}})
+        let automatic=[0,300,600,1800].map{ChartPoint(date:origin.addingTimeInterval(Double($0)),value:75,source:"oura-ordinary-history")}
+        XCTAssertEqual(HeartTrend.buckets(automatic,start:origin,end:origin.addingTimeInterval(1800)).map(\.segment),[0,0,0,1])
+    }
     @MainActor func testFoodEstimateCanBeCancelledWithoutLateOverwrite()async throws{
         let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("food.sqlite3")
         let store=try EventStore(url:url)
@@ -494,7 +522,11 @@ final class HomePulseTests:XCTestCase {
     }
     func testSpO2AutomaticProtocolMatchesOriginalGen3AndKeepsRawResultSeparateFromMode()throws{
         XCTAssertEqual(OuraWire.spo2AutomaticParameters(capabilityVersion:1)?.hex,"2f0a29040164031e18000000")
-        XCTAssertNil(OuraWire.spo2AutomaticParameters(capabilityVersion:3))
+        XCTAssertEqual(OuraWire.spo2AutomaticParameters(capabilityVersion:3)?.hex,"2f0b29040164031e1800000000")
+        XCTAssertEqual(OuraWire.spo2AutomaticParameters(capabilityVersion:3,cycleMinutes:5)?.hex,"2f0b29040564031e1800000000")
+        XCTAssertEqual(OuraWire.spo2AutomaticParameters(capabilityVersion:1,cycleMinutes:5)?.hex,"2f0a29040564031e18000000")
+        XCTAssertNil(OuraWire.spo2AutomaticParameters(capabilityVersion:4))
+        XCTAssertNil(OuraWire.spo2AutomaticParameters(capabilityVersion:1,cycleMinutes:0))
         let automatic=try OuraWire.featureStatus(Data(hex:"2f06210401000200")!,feature:4)
         XCTAssertEqual(automatic.mode,1);XCTAssertEqual(automatic.state,2);XCTAssertEqual(automatic.result,0)
         let resultLowBattery=try OuraWire.featureStatus(Data(hex:"2f06210401000005")!,feature:4)

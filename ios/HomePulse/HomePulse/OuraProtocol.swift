@@ -163,11 +163,13 @@ enum OuraWire {
         guard bytes.count>=17 else{throw AppError.message("Valori cardio attività incompleti")}
         return OuraExerciseLatest(result:Int(bytes[4]),flags:Int(bytes[5]),state:Int(bytes[6]),ageRaw:Int(bytes[7])|(Int(bytes[8])<<8),qualityRaw:Int(bytes[9]),lastHrRaw:Int(bytes[13]))
     }
-    static func spo2AutomaticParameters(capabilityVersion:Int)->Data?{
-        // Original HealthSpo2 defaults, eight-parameter ABI advertised by Gen3.
-        // Version3 adds HFM duration; retain firmware parameters until verified.
-        guard (1...2).contains(capabilityVersion) else{return nil}
-        return Data([0x2f,0x0a,0x29,4,1,100,3,30,24,0,0,0])
+    static func spo2AutomaticParameters(capabilityVersion:Int,cycleMinutes:Int=1)->Data?{
+        // Original eight fields; capability3 appends HFM duration IN HOURS.
+        // Normal AUTO sets HFM0, preserving OEM LED settings and work100%.
+        guard (1...3).contains(capabilityVersion),(1...60).contains(cycleMinutes) else{return nil}
+        var value=Data([0x2f,capabilityVersion==3 ? 0x0b:0x0a,0x29,4,UInt8(cycleMinutes),100,3,30,24,0,0,0])
+        if capabilityVersion==3{value.append(0)}
+        return value
     }
     static func cipher(key:Data,nonce:Data)throws->Data {
         guard key.count==16,nonce.count==15 else{throw AppError.message("Credenziale anello non disponibile")}

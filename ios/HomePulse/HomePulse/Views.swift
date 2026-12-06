@@ -172,6 +172,10 @@ struct RingSettingsControls:View{
         Label(ring.status,systemImage:ring.connected ? "antenna.radiowaves.left.and.right":"antenna.radiowaves.left.and.right.slash").font(.subheadline)
         Text(ring.batteryStatus).font(.caption).foregroundStyle(.secondary)
         Text(ring.spo2Status).font(.caption).foregroundStyle(.secondary)
+        Picker("Ciclo SpO₂ richiesto",selection:Binding(get:{ring.spo2CycleMinutes},set:{minutes in Task{await ring.setSpO2Cycle(minutes)}})){
+            Text("1 minuto · originale").tag(1);Text("5 minuti").tag(5);Text("15 minuti").tag(15)
+        }.disabled(ring.busy || ring.spo2ProbeActive)
+        Text("Il ciclo è eseguito dall’anello. La percentuale compare soltanto quando arriva una nuova misura valida; durata e qualità dipendono dal firmware.").font(.caption).foregroundStyle(.secondary)
         Button("Controlla SpO₂ automatica"){Task{await ring.refreshSpO2()}}.disabled(!ring.ready || ring.busy)
         if ring.spo2ProbeActive {
             Button("Interrompi prova SpO₂ e ripristina battito"){Task{await ring.stopSpO2Probe()}}
@@ -204,13 +208,73 @@ struct SyncCard:View{
 struct TransferStatusText:View{@ObservedObject var progress:TransferProgress;var body:some View{Text(progress.status).font(.caption)}}
 struct PulseChart:View{
     let readings:[Reading]
-    private func segment(at index:Int)->Int{
-        if let segment=readings[index].segment{return segment}
-        guard index>0 else{return 0}
-        return (1...index).reduce(0){count,i in count+(readings[i].date.timeIntervalSince(readings[i-1].date)>8 ? 1:0)}
-    }
-    var body:some View{if readings.isEmpty{ContentUnavailableView("Nessun campione",systemImage:"waveform.path.ecg",description:Text("I campioni reali compariranno qui."))}else{Chart{ForEach(Array(readings.enumerated()),id:\.element.id){index,p in LineMark(x:.value("Ora",p.date),y:.value("BPM",p.bpm),series:.value("Segmento",segment(at:index))).foregroundStyle(.teal)}}.chartYScale(domain:.automatic(includesZero:false)).chartXAxis{AxisMarks(values:.automatic(desiredCount:3))}}}
+    var body:some View{HeartHistoryChart(points:readings.map{ChartPoint(date:$0.date,value:Double($0.bpm),segment:$0.segment)})}
 }
+struct HeartHistoryChart:View{
+    let points:[ChartPoint];var start:Date?=nil;var end:Date?=nil
+    @State private var selectedDate:Date?
+    var body:some View{
+        let first=start ?? points.first?.date ?? Date(),last=end ?? points.last?.date ?? Date()
+        let range=first...max(first.addingTimeInterval(1),last)
+        let buckets=HeartTrend.buckets(points,start:range.lowerBound,end:range.upperBound)
+        let low=buckets.map(\.low).min() ?? 60,high=buckets.map(\.high).max() ?? 100
+        let lower=max(0,floor((low-8)/10)*10),upper=ceil((high+8)/10)*10
+        let selected=selectedDate.flatMap{date in buckets.min{abs($0.point.date.timeIntervalSince(date))<abs($1.point.date.timeIntervalSince(date))}} ?? buckets.last
+        VStack(alignment:.leading,spacing:10){
+            if let selected{
+                HStack(alignment:.firstTextBaseline){
+                    Text("\(Int(selected.point.value.rounded()))").font(.title2.bold()).monospacedDigit();Text("BPM").font(.caption).foregroundStyle(.secondary)
+                    Spacer();Text(selected.point.date,format:.dateTime.day().month().hour().minute()).font(.caption).foregroundStyle(.secondary)
+                }
+                HStack{Text("Min \(Int(low.rounded())) · Max \(Int(high.rounded())) BPM");Spacer();Text("Andamento")}.font(.caption).foregroundStyle(.secondary)
+                Chart{
+                    ForEach(buckets){bucket in
+                        AreaMark(x:.value("Ora",bucket.point.date),yStart:.value("Minimo",bucket.low),yEnd:.value("Massimo",bucket.high),series:.value("Tratto",bucket.segment)).foregroundStyle(.teal.opacity(0.13))
+                        LineMark(x:.value("Ora",bucket.point.date),y:.value("BPM",bucket.point.value),series:.value("Tratto",bucket.segment)).foregroundStyle(.teal).lineStyle(StrokeStyle(lineWidth:2.2,dash:bucket.ordinary ? [4,3]:[]))
+                        PointMark(x:.value("Ora",bucket.point.date),y:.value("BPM",bucket.point.value)).foregroundStyle(.teal).symbolSize(buckets.count<60 ? 16:5)
+                    }
+                }.chartLegend(.hidden).chartXScale(domain:range).chartYScale(domain:lower...max(lower+10,upper))
+                    .chartXSelection(value:$selectedDate)
+                    .chartXAxis{AxisMarks(values:.automatic(desiredCount:3)){AxisTick();AxisValueLabel(format:.dateTime.hour().minute())}}
+                    .chartYAxis{AxisMarks(position:.leading,values:.automatic(desiredCount:4)){AxisGridLine(stroke:StrokeStyle(lineWidth:0.5,dash:[3,4]));AxisValueLabel()};AxisMarks(position:.trailing,values:.automatic(desiredCount:4)){AxisValueLabel()}}
+                    .font(.caption2).frame(height:190).accessibilityLabel("Andamento cardiaco, BPM e orari di acquisizione")
+                Text("Punto centrale della serie · fascia minimo–massimo. Tocca il grafico per leggere ora e battito.").font(.caption2).foregroundStyle(.secondary)
+                if buckets.contains(where:{$0.ordinary}){Text("Tratteggio: andamento fra misure automatiche; gli intervalli lunghi restano vuoti.").font(.caption2).foregroundStyle(.secondary)}
+            }else{ContentUnavailableView("Nessun campione",systemImage:"waveform.path.ecg",description:Text("I campioni reali compariranno qui."))}
+        }
+    }
+}
+struct SleepStageTimeline:View{
+    let period:SleepPeriod
+    @State private var selected:SleepPhaseRun?
+    private let stages:[(String,Color)]=[("Sveglio",.orange),("REM",.purple),("Leggero",.teal),("Profondo",.indigo)]
+    var body:some View{
+        let runs=period.phaseRuns,total=max(1,Double((period.phases?.count ?? 0)*period.phaseStep))
+        VStack(alignment:.leading,spacing:12){
+            ForEach(stages,id:\.0){name,color in
+                HStack(spacing:10){
+                    HStack(spacing:5){Circle().fill(color).frame(width:6,height:6);Text(name).font(.caption)}.frame(width:74,alignment:.leading)
+                    GeometryReader{geometry in
+                        ZStack(alignment:.leading){
+                            RoundedRectangle(cornerRadius:5).fill(Color.secondary.opacity(0.08))
+                            ForEach(runs.filter{$0.stage==name}){run in
+                                RoundedRectangle(cornerRadius:3).fill(color)
+                                    .frame(width:max(1,geometry.size.width*Double(run.end-run.start)/total),height:18)
+                                    .offset(x:geometry.size.width*Double(run.start)/total)
+                                    .onTapGesture{selected=run}
+                                    .accessibilityLabel("\(name), da \(Double(run.start).durationText) a \(Double(run.end).durationText)")
+                            }
+                        }.frame(height:28).clipped()
+                    }.frame(height:28)
+                }.frame(minHeight:38)
+            }
+            HStack{Text("0 min");Spacer();Text((total/2).durationText);Spacer();Text(total.durationText)}.font(.caption2).foregroundStyle(.secondary).padding(.leading,84)
+            if let selected{Text("\(selected.stage) · \(Double(selected.start).durationText) → \(Double(selected.end).durationText) · durata \(Double(selected.end-selected.start).durationText)").font(.caption).foregroundStyle(.secondary)}
+            else{Text("Tocca una fascia per leggere fase, posizione e durata.").font(.caption).foregroundStyle(.secondary)}
+        }
+    }
+}
+
 struct WorkoutView:View{
     @EnvironmentObject var model:AppModel;@State private var activity=""
     var body:some View{NavigationStack{TimelineView(.periodic(from:.now,by:1)){context in ScrollView{VStack(spacing:18){
@@ -298,10 +362,7 @@ struct SleepView:View {
                 }
             }}
             if !period.phaseRuns.isEmpty{Card(title:"Sequenza delle fasi"){
-                Chart(period.phaseRuns){run in
-                    BarMark(xStart:.value("Minuti",Double(run.start)/60),xEnd:.value("Minuti",Double(run.end)/60),y:.value("Fase",run.stage))
-                        .foregroundStyle(by:.value("Fase",run.stage))
-                }.chartLegend(.hidden).chartXAxisLabel("Minuti nella sequenza registrata").frame(height:170)
+                SleepStageTimeline(period:period)
                 Text("Sequenza a intervalli di \(period.phaseStep) secondi. La copertura può essere parziale rispetto al periodo a letto.").font(.caption).foregroundStyle(.secondary)
             }}
         }
@@ -341,10 +402,9 @@ private let diaryMetrics=[("heart_rate","Battito"),("spo2","SpO₂"),("temperatu
 struct MetricHistoryChart:View{
     let title:String;let points:[ChartPoint];var start:Date?=nil;var end:Date?=nil
     var domain:ClosedRange<Date>{let a=start ?? points.first?.date ?? Date(),b=end ?? points.last?.date ?? Date();return a...max(a.addingTimeInterval(1),b)}
-    var body:some View{Chart(points){point in
-        if title=="Battito"{LineMark(x:.value("Ora",point.date),y:.value(title,point.value),series:.value("Tratto",point.segment ?? 0)).foregroundStyle(.teal)}
-        else{PointMark(x:.value("Ora",point.date),y:.value(title,point.value)).foregroundStyle(.teal).symbolSize(12)}
-    }.chartXScale(domain:domain).chartYScale(domain:.automatic(includesZero:false)).frame(height:180).accessibilityLabel("Grafico \(title)")}
+    var body:some View{if title=="Battito"{HeartHistoryChart(points:points,start:start,end:end)}else{Chart(points){point in
+        PointMark(x:.value("Ora",point.date),y:.value(title,point.value)).foregroundStyle(.teal).symbolSize(12)
+    }.chartXScale(domain:domain).chartYScale(domain:.automatic(includesZero:false)).frame(height:180).accessibilityLabel("Grafico \(title)")}}
 }
 struct DiaryView:View{
     @EnvironmentObject var model:AppModel

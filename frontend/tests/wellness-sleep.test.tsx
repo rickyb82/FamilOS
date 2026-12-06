@@ -40,7 +40,7 @@ it('opens Sonno lazily and keeps native summaries separate from partial phase co
   expect(within(summary).getByText('23:00')).toBeTruthy() // Source UTC22:00 in Europe/Rome.
   expect(within(summary).getByText('07:00')).toBeTruthy()
   expect(within(screen.getByRole('region', { name: 'Durate delle fasi' })).getByText('2 h 30 min')).toBeTruthy()
-  expect(screen.getByRole('img', { name: 'Fasi del sonno · sequenza relativa' })).toBeTruthy()
+  expect(screen.getByRole('group', { name: 'Fasi del sonno · sequenza relativa' })).toBeTruthy()
   expect(screen.getByText(/8 campioni da 30 secondi · 4 min di sequenza/)).toBeTruthy()
   expect(screen.getByText(/la sua durata può differire dal tempo a letto/)).toBeTruthy()
   expect(screen.queryByText(/punteggio/i)).toBeNull()
@@ -163,7 +163,7 @@ it('distinguishes firmware bedtime windows from unavailable sleep stages', async
   render(<SleepPanel />)
   await screen.findByText(/periodo a letto registrato dal firmware/)
   expect(screen.getByText('SpO₂ · media nel periodo a letto')).toBeTruthy()
-  expect(screen.queryByRole('img', {name:'Fasi del sonno · sequenza relativa'})).toBeNull()
+  expect(screen.queryByRole('group', {name:'Fasi del sonno · sequenza relativa'})).toBeNull()
 })
 
 

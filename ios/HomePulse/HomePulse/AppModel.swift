@@ -490,10 +490,36 @@ struct AppArchiveSnapshot:Sendable {
     }
 
 }
-struct ChartPoint:Identifiable,Sendable {var date:Date;var value:Double;var segment:Int?=nil;var id:String{"\(date.timeIntervalSince1970.bitPattern)-\(value.bitPattern)"}}
+struct ChartPoint:Identifiable,Sendable {var date:Date;var value:Double;var segment:Int?=nil;var source:String?=nil;var id:String{"\(date.timeIntervalSince1970.bitPattern)-\(value.bitPattern)"}}
+struct HeartTrendBucket:Identifiable {
+    let point:ChartPoint;let low:Double;let high:Double;let count:Int;let segment:Int
+    var ordinary:Bool{point.source=="oura-ordinary-history"}
+    var id:String{"\(segment)-\(point.id)"}
+}
+enum HeartTrend {
+    static func buckets(_ points:[ChartPoint],start:Date,end:Date,columns:Int=100)->[HeartTrendBucket]{
+        let sorted=points.filter{$0.value.isFinite && $0.date>=start && $0.date<=end}.sorted{$0.date<$1.date}
+        var cells:[(key:Int,segment:Int,points:[ChartPoint])]=[];var segment=0;var previous:ChartPoint?
+        for point in sorted{
+            if let previous{
+                let ordinary=point.source=="oura-ordinary-history" && previous.source==point.source
+                let gap=point.date.timeIntervalSince(previous.date)
+                if gap<0 || gap>(ordinary ? 450:8) || point.source != previous.source || (!ordinary && point.segment != previous.segment){segment+=1}
+            }
+            let key=min(columns-1,Int(point.date.timeIntervalSince(start)/max(1,end.timeIntervalSince(start))*Double(columns)))
+            if let last=cells.last,last.key==key,last.segment==segment{cells[cells.count-1].points.append(point)}
+            else{cells.append((key,segment,[point]))}
+            previous=point
+        }
+        return cells.map{cell in
+            let ranked=cell.points.sorted{$0.value<$1.value}
+            return HeartTrendBucket(point:ranked[(ranked.count-1)/2],low:ranked.first!.value,high:ranked.last!.value,count:ranked.count,segment:cell.segment)
+        }
+    }
+}
 enum ChartSeries {
     static func decode(_ value:JSONValue)->[ChartPoint]{
-        let points:[ChartPoint]=value.array.compactMap{v in guard let t=v["t"].number,let number=v["v"].number,t.isFinite,number.isFinite else{return nil};return ChartPoint(date:Date(timeIntervalSince1970:t),value:number,segment:v["segment"].number.map{Int($0)})}
+        let points:[ChartPoint]=value.array.compactMap{v in guard let t=v["t"].number,let number=v["v"].number,t.isFinite,number.isFinite else{return nil};return ChartPoint(date:Date(timeIntervalSince1970:t),value:number,segment:v["segment"].number.map{Int($0)},source:v["source"].string)}
         var previous:Date?;var segment=0
         return points.sorted{$0.date<$1.date}.map{point in
             var point=point
