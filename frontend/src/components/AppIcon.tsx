@@ -5,7 +5,7 @@ import type { AppEntry } from '../lib/desktop'
 export default function AppIcon({app}:{app:AppEntry}) {
  const uid=useId().replace(/:/g,'')
  const id=app.id.replace(/^editor-/, '')
- const palette:Record<string,string[]>={chat:['#d08cff','#6844df'],files:['#ffe38b','#edaa24'],messages:['#8deb91','#19a65b'],browser:['#61e7ff','#2157ce'],projects:['#ffcb7c','#e97838'],wellness:['#d3eda0','#588961'],wordcraft:['#6ebcff','#2454c8'],gridcraft:['#83e5b1','#16865b'],pdfcraft:['#ff9e9a','#d14166'],deckcraft:['#ffc974','#ed7d37'],ideacraft:['#ffe992','#dc9a26'],mailcraft:['#74d8ff','#386be1']}
+ const palette:Record<string,string[]>={coverstudio:['#f8c08d','#e87741'],chat:['#d08cff','#6844df'],files:['#ffe38b','#edaa24'],messages:['#8deb91','#19a65b'],browser:['#61e7ff','#2157ce'],projects:['#ffcb7c','#e97838'],wellness:['#d3eda0','#588961'],wordcraft:['#6ebcff','#2454c8'],gridcraft:['#83e5b1','#16865b'],pdfcraft:['#ff9e9a','#d14166'],deckcraft:['#ffc974','#ed7d37'],ideacraft:['#ffe992','#dc9a26'],mailcraft:['#74d8ff','#386be1']}
  const [top,bottom]=palette[id]||['#b8bdd5','#68718e']
  let glyph=<><path d="M18 12h21l9 9v31H18Z" fill="#fff"/><path d="M39 12v10h9M24 30h18M24 37h18M24 44h11" stroke={bottom}/></>
  if(id==='chat')glyph=<path d="m32 13 5 13 14 6-14 5-5 14-5-14-14-5 14-6Z"/>

@@ -60,6 +60,8 @@ async def lifespan(app: FastAPI):
         log.exception("Sistemazione della cartella CHAT fallita (continuo)")
     from .api.installation import apply_runtime
     apply_runtime()
+    from .api.cover import store as cover_store
+    await asyncio.to_thread(cover_store().recover)
     await mcp_manager.start()
     from .services.security_alerts import worker
     from contextlib import suppress
@@ -107,7 +109,7 @@ app.middleware("http")(_activity.middleware)   # registro attivita' (Organizzazi
 @app.middleware("http")
 async def private_response_cache(request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith(("/api/auth/", "/api/admin/", "/api/mail/", "/api/wellness/")):
+    if request.url.path.startswith(("/api/auth/", "/api/admin/", "/api/mail/", "/api/wellness/", "/api/cover/")):
         response.headers["Cache-Control"] = "no-store, private"
     return response
 
@@ -122,6 +124,9 @@ app.include_router(browser_approvals.parent_router, prefix="/api")
 app.include_router(updates.router, prefix="/api")
 from .api import installed_apps
 app.include_router(installed_apps.router, prefix="/api")
+from .api import cover
+app.include_router(cover.router, prefix="/api")
+app.include_router(cover.admin_router, prefix="/api")
 from .api import wellness, wellness_module
 app.include_router(wellness.router, prefix="/api")
 app.include_router(wellness_module.router, prefix="/api")

@@ -641,6 +641,11 @@ OTHER_SETTINGS = ['user_models_json',
  'searxng_url',
  'web_search_summarize',
  'image_provider',
+ 'comfyui_url',
+ 'comfyui_fallback_openai',
+ 'comfyui_unet',
+ 'comfyui_clip',
+ 'comfyui_vae',
  'openai_cache_mode',
  'image_model',
  'embedding_provider',
@@ -705,7 +710,7 @@ async def providers_update(body: SettingsUpdate, request: Request, ctx: AuthCont
     changed = []
     if set(body.values) - set(settings_store.MANAGED_KEYS):
         raise HTTPException(400, "Impostazione non supportata in FamilOS")
-    allowed_values = {"openai_cache_mode": {"auto", "stable"}, "embedding_provider": {"auto", "ollama", "openai", "none"}, "tts_provider": {"auto", "openai", "none"}, "image_provider": {"auto", "openai"}, "web_search_provider": {"auto", "openai", "searxng", "duckduckgo"}}
+    allowed_values = {"openai_cache_mode": {"auto", "stable"}, "embedding_provider": {"auto", "ollama", "openai", "none"}, "tts_provider": {"auto", "openai", "none"}, "image_provider": {"auto", "openai", "comfyui"}, "web_search_provider": {"auto", "openai", "searxng", "duckduckgo"}}
     for key, value in body.values.items():
         if value and key in allowed_values and value not in allowed_values[key]:
             raise HTTPException(400, f"Valore non supportato per {key}")
@@ -721,6 +726,10 @@ async def providers_update(body: SettingsUpdate, request: Request, ctx: AuthCont
 
 @router.post("/providers/{pid}/test")
 async def providers_test(pid: str, ctx: AuthContext = Depends(require_admin)):
+    if pid == "comfyui":
+        from ..services.comfyui_images import probe
+        try: return await probe()
+        except Exception as exc: return {"ok": False, "detail": str(exc)}
     if pid not in {c["id"] for c in PROVIDER_CARDS}:
         raise HTTPException(404)
     return await settings_store.test_provider(pid)

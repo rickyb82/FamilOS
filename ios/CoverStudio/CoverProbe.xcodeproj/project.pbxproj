@@ -1,0 +1,37 @@
+// !$*UTF8*$!
+{archiveVersion=1; classes={}; objectVersion=56; objects={
+E205B6531AC7592381F183ED={isa=PBXFileReference; lastKnownFileType=sourcecode.swift; path="CoverCloud.swift"; sourceTree="<group>";};
+627E047FA0C7B222FE45C053={isa=PBXBuildFile; fileRef=E205B6531AC7592381F183ED;};
+BC06F7CB222FBC94828C5282={isa=PBXFileReference; lastKnownFileType=sourcecode.swift; path="CoverFramingEditor.swift"; sourceTree="<group>";};
+1B3484910528FC71C342A236={isa=PBXBuildFile; fileRef=BC06F7CB222FBC94828C5282;};
+68EDF0CEBAC71D01B3524954={isa=PBXFileReference; lastKnownFileType=sourcecode.swift; path="CoverImageCodec.swift"; sourceTree="<group>";};
+DB33C1F856B30067369D5CDF={isa=PBXBuildFile; fileRef=68EDF0CEBAC71D01B3524954;};
+B4C41F8B26BA3F24B95A43A0={isa=PBXFileReference; lastKnownFileType=sourcecode.swift; path="CoverProbe.swift"; sourceTree="<group>";};
+49D2B6D3CD962A26AC5D0B92={isa=PBXBuildFile; fileRef=B4C41F8B26BA3F24B95A43A0;};
+1616C1ADCDF05C59A9AE86DB={isa=PBXFileReference; lastKnownFileType=sourcecode.swift; path="CoverRaster.swift"; sourceTree="<group>";};
+3C418CD9A0D18115773FDE05={isa=PBXBuildFile; fileRef=1616C1ADCDF05C59A9AE86DB;};
+78CB00A6B8241AD138995AA9={isa=PBXFileReference; lastKnownFileType=sourcecode.swift; path="CoverStudioView.swift"; sourceTree="<group>";};
+C50AD0E82568D9A4B7048E7A={isa=PBXBuildFile; fileRef=78CB00A6B8241AD138995AA9;};
+C1686B867EAFC17626467680={isa=PBXFileReference; lastKnownFileType=sourcecode.swift; path="QRScanner.swift"; sourceTree="<group>";};
+A9F8430EB906CCD1C7DFCE82={isa=PBXBuildFile; fileRef=C1686B867EAFC17626467680;};
+BF089716E3AAA0A42AA3351F={isa=PBXFileReference; lastKnownFileType=sourcecode.swift; path="RecordedCoverTransfer.swift"; sourceTree="<group>";};
+00CA9A65C939510170FE6B82={isa=PBXBuildFile; fileRef=BF089716E3AAA0A42AA3351F;};
+37636784804540BBC5A2773B={isa=PBXFileReference; lastKnownFileType=folder.assetcatalog; path="Assets.xcassets"; sourceTree="<group>";};
+14E48ACFE0E2442E323815AE={isa=PBXBuildFile; fileRef=37636784804540BBC5A2773B;};
+56643DC17F24E258F2C2E106={isa=PBXFileReference; lastKnownFileType=image.png; path="TestCover.png"; sourceTree="<group>";};
+C3BCCBD91411CF27D6F21048={isa=PBXBuildFile; fileRef=56643DC17F24E258F2C2E106;};
+38A007151ABE87CC01A5B6E9={isa=PBXFileReference; explicitFileType=wrapper.application; path=CoverProbe.app; sourceTree=BUILT_PRODUCTS_DIR;};
+FBDC4F23F93125BBEEAE800C={isa=PBXGroup; children=(38A007151ABE87CC01A5B6E9,); name=Products; sourceTree="<group>";};
+B28B7AF69320201D1CF206EB={isa=PBXGroup; children=(E205B6531AC7592381F183ED,BC06F7CB222FBC94828C5282,68EDF0CEBAC71D01B3524954,B4C41F8B26BA3F24B95A43A0,1616C1ADCDF05C59A9AE86DB,78CB00A6B8241AD138995AA9,C1686B867EAFC17626467680,BF089716E3AAA0A42AA3351F,37636784804540BBC5A2773B,56643DC17F24E258F2C2E106,FBDC4F23F93125BBEEAE800C,); sourceTree="<group>";};
+BCE16DD0260827ECF338C787={isa=PBXSourcesBuildPhase; buildActionMask=2147483647; files=(627E047FA0C7B222FE45C053,1B3484910528FC71C342A236,DB33C1F856B30067369D5CDF,49D2B6D3CD962A26AC5D0B92,3C418CD9A0D18115773FDE05,C50AD0E82568D9A4B7048E7A,A9F8430EB906CCD1C7DFCE82,00CA9A65C939510170FE6B82,); runOnlyForDeploymentPostprocessing=0;};
+7561BFB015D8F536760CB671={isa=PBXFrameworksBuildPhase; buildActionMask=2147483647; files=(); runOnlyForDeploymentPostprocessing=0;};
+0189424A5A60FED329FA868E={isa=PBXResourcesBuildPhase; buildActionMask=2147483647; files=(14E48ACFE0E2442E323815AE,C3BCCBD91411CF27D6F21048,); runOnlyForDeploymentPostprocessing=0;};
+89E1FD6268CC0F221A2BE178={isa=XCBuildConfiguration; buildSettings={"SDKROOT"="iphoneos";"IPHONEOS_DEPLOYMENT_TARGET"="17.0";"SWIFT_VERSION"="5.0";"CLANG_ENABLE_MODULES"="YES";"TARGETED_DEVICE_FAMILY"="1";"SWIFT_STRICT_CONCURRENCY"="minimal";"SWIFT_OPTIMIZATION_LEVEL"="-Onone";}; name=Debug;};
+E6DE6C99132752C914FEF632={isa=XCBuildConfiguration; buildSettings={"SDKROOT"="iphoneos";"IPHONEOS_DEPLOYMENT_TARGET"="17.0";"SWIFT_VERSION"="5.0";"CLANG_ENABLE_MODULES"="YES";"TARGETED_DEVICE_FAMILY"="1";"SWIFT_STRICT_CONCURRENCY"="minimal";"SWIFT_OPTIMIZATION_LEVEL"="-O";}; name=Release;};
+65F43380A7FDA05CA228D639={isa=XCConfigurationList; buildConfigurations=(89E1FD6268CC0F221A2BE178,E6DE6C99132752C914FEF632,); defaultConfigurationIsVisible=0; defaultConfigurationName=Release;};
+E9B2E96ABC5F6856F2BE79CF={isa=XCBuildConfiguration; buildSettings={"ASSETCATALOG_COMPILER_APPICON_NAME"="AppIcon";"PRODUCT_NAME"="$(TARGET_NAME)";"PRODUCT_BUNDLE_IDENTIFIER"="com.familos.coverprobe";"INFOPLIST_FILE"="Info.plist";"GENERATE_INFOPLIST_FILE"="NO";"CODE_SIGN_STYLE"="Automatic";"CODE_SIGN_ENTITLEMENTS"="CoverProbe.entitlements";"SUPPORTED_PLATFORMS"="iphoneos iphonesimulator";"LD_RUNPATH_SEARCH_PATHS"="$(inherited) @executable_path/Frameworks";"SWIFT_OPTIMIZATION_LEVEL"="-Onone";}; name=Debug;};
+5A8C91857F674E16E2724F47={isa=XCBuildConfiguration; buildSettings={"ASSETCATALOG_COMPILER_APPICON_NAME"="AppIcon";"PRODUCT_NAME"="$(TARGET_NAME)";"PRODUCT_BUNDLE_IDENTIFIER"="com.familos.coverprobe";"INFOPLIST_FILE"="Info.plist";"GENERATE_INFOPLIST_FILE"="NO";"CODE_SIGN_STYLE"="Automatic";"CODE_SIGN_ENTITLEMENTS"="CoverProbe.entitlements";"SUPPORTED_PLATFORMS"="iphoneos iphonesimulator";"LD_RUNPATH_SEARCH_PATHS"="$(inherited) @executable_path/Frameworks";"SWIFT_OPTIMIZATION_LEVEL"="-O";}; name=Release;};
+5333CCA39857637925FB3D0C={isa=XCConfigurationList; buildConfigurations=(E9B2E96ABC5F6856F2BE79CF,5A8C91857F674E16E2724F47,); defaultConfigurationIsVisible=0; defaultConfigurationName=Release;};
+0E8A3AD980EC179856012B7E={isa=PBXNativeTarget; buildConfigurationList=5333CCA39857637925FB3D0C; buildPhases=(BCE16DD0260827ECF338C787,7561BFB015D8F536760CB671,0189424A5A60FED329FA868E,); buildRules=(); dependencies=(); name=CoverProbe; productName=CoverProbe; productReference=38A007151ABE87CC01A5B6E9; productType="com.apple.product-type.application";};
+98F54143AB4E86B28C3AFEE0={isa=PBXProject; attributes={LastUpgradeCheck=2710; TargetAttributes={0E8A3AD980EC179856012B7E={CreatedOnToolsVersion=27.1; SystemCapabilities={com.apple.NearFieldCommunicationTagReading={enabled=1;};};};};}; buildConfigurationList=65F43380A7FDA05CA228D639; compatibilityVersion="Xcode 14.0"; developmentRegion=it; knownRegions=(it,en,Base); mainGroup=B28B7AF69320201D1CF206EB; productRefGroup=FBDC4F23F93125BBEEAE800C; projectDirPath=""; projectRoot=""; targets=(0E8A3AD980EC179856012B7E,);};
+}; rootObject=98F54143AB4E86B28C3AFEE0;}

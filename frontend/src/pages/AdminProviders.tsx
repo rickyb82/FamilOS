@@ -9,7 +9,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Ollama locale', keys: ['ollama_temperature', 'ollama_top_p', 'ollama_seed', 'ollama_think'] },
   { title: 'Conversazioni', keys: ['openai_cache_mode', 'openai_reasoning_effort', 'thinking_mode', 'compaction_enabled', 'auto_continue', 'debug_llm'] },
   { title: 'Documenti e memoria', keys: ['embedding_provider', 'embedding_model', 'memory_enabled', 'memory_auto_approve', 'memory_model', 'default_quota_gb'] },
-  { title: 'Immagini e voce OpenAI', keys: ['image_model', 'tts_provider', 'tts_model_openai', 'tts_voice_openai', 'tts_style'] },
+  { title: 'Immagini · FLUX locale e OpenAI', keys: ['image_provider', 'comfyui_url', 'comfyui_fallback_openai', 'comfyui_unet', 'comfyui_clip', 'comfyui_vae', 'image_model', 'tts_provider', 'tts_model_openai', 'tts_voice_openai', 'tts_style'] },
   { title: 'Ricerca web', keys: ['web_search_provider', 'searxng_url', 'web_search_summarize'] },
   { title: 'Email di sistema', keys: ['smtp_host', 'smtp_port', 'smtp_user', 'smtp_password', 'smtp_from', 'smtp_from_name', 'smtp_security', 'mail_transport', 'security_login_alerts'] },
 ]
@@ -18,6 +18,8 @@ const PLACEHOLDERS: Record<string, string> = {
   ollama: 'http://host.docker.internal:11434', custom: 'https://openrouter.ai/api/v1 oppure http://192.168.1.20:8000',
 }
 const OPTIONS: Record<string, string[]> = {
+  image_provider: ['auto', 'comfyui', 'openai'],
+  comfyui_fallback_openai: ['true', 'false'],
   security_login_alerts: ['true', 'false'],
   openai_cache_mode: ['auto', 'stable'],
   embedding_provider: ['auto', 'ollama', 'openai', 'none'], tts_provider: ['auto', 'openai', 'none'],
@@ -63,6 +65,7 @@ export default function AdminProviders() {
       {Object.entries(p.extra_states ?? {}).map(([key, field]) => <label key={key}>{field.label}<input type={field.secret ? 'password' : 'text'} autoComplete="off" value={draft[key] ?? (field.secret ? '' : field.value)} placeholder={field.secret && field.configured ? 'Già impostata; lascia vuoto per conservarla' : field.secret ? 'Facoltativa per i server in casa' : ''} onChange={e => edit(key, e.target.value)} /></label>)}</div>
       <div className="row wrap"><button className="ghost" disabled={!!busy || !p.key_state.configured} onClick={() => test(p.id)}>{busy === p.id ? 'Verifica…' : 'Prova connessione'}</button>{p.key_state.source === 'admin' && <button className="ghost" disabled={!!busy} onClick={() => edit(p.key, '')}>Rimuovi dal pannello</button>}{tests[p.id] && <span className={tests[p.id].ok ? 'ok' : 'error'}>{tests[p.id].detail}</span>}</div>
     </section> })}
+    <section className="card stack"><h3>ComfyUI · FLUX locale</h3><p>Imposta indirizzo e modelli nel gruppo Immagini, salva, poi verifica il collegamento. Il provider «comfyui» dà priorità a FLUX locale; il fallback OpenAI si può attivare o disattivare.</p><button disabled={!!busy} onClick={() => test('comfyui')}>Prova ComfyUI</button>{tests.comfyui && <p className={tests.comfyui.ok ? 'ok' : 'error'}>{tests.comfyui.detail}</p>}</section>
     {GROUPS.map(group => <details className="card settings-group" key={group.title}><summary>{group.title}</summary><div className="grid2" style={{ marginTop: 16 }}>{group.keys.filter(k => status.settings[k]).map(key => { const field = status.settings[key]; const value = draft[key] ?? (field.secret ? '' : field.value); return <label key={key}>{field.label}{OPTIONS[key] ? <select value={value} onChange={e => edit(key, e.target.value)}>{OPTIONS[key].map(option => <option key={option} value={option}>{option}</option>)}</select> : <input type={field.secret ? 'password' : 'text'} value={value} autoComplete="off" onChange={e => edit(key, e.target.value)} placeholder={field.secret && field.configured ? 'Già impostato' : ''} />}</label> })}</div></details>)}
     <div className="row"><button className="primary" disabled={!!busy} onClick={save}>{busy === 'save' ? 'Salvataggio…' : Object.keys(draft).length ? 'Salva configurazione' : 'Aggiorna modelli'}</button><small className="muted">Le modifiche si applicano senza riavvio.</small></div>
   </div>

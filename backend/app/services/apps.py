@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from ..models import Role, User
 
-APPS: list[dict] = [{"id":"wellness","label":"Allenamento","app":"Allenamento","glyph":"♡","desc":"Oura, fasce cardio, scheda e statistiche personali"},{'id': 'wordcraft',
+APPS: list[dict] = [{"id":"coverstudio","label":"Cover Studio","app":"Cover Studio","glyph":"◉","desc":"Immagini AI e cover e-ink collegate all’iPhone"},{"id":"wellness","label":"Allenamento","app":"Allenamento","glyph":"♡","desc":"Oura, fasce cardio, scheda e statistiche personali"},{'id': 'wordcraft',
   'label': 'Documenti Word',
   'app': 'WordCraft',
   'glyph': 'W',
@@ -54,14 +54,17 @@ APPS: list[dict] = [{"id":"wellness","label":"Allenamento","app":"Allenamento","
 CHILD_APP_IDS = {"wordcraft", "gridcraft", "pdfcraft", "deckcraft", "ideacraft", "messaggi"}
 
 APP_IDS = [a["id"] for a in APPS]
-PRODUCTIVITY_IDS = {"wordcraft", "gridcraft", "pdfcraft", "deckcraft", "ideacraft", "mailcraft", "messaggi", "archivio", "wellness"}
+PRODUCTIVITY_IDS = {"wordcraft", "gridcraft", "pdfcraft", "deckcraft", "ideacraft", "mailcraft", "messaggi", "archivio", "wellness", "coverstudio"}
 
 
 def available_app_ids() -> set[str]:
     from ..config import org_mode_on
     from .homepulse.module import enabled
     available=set(APP_IDS) if org_mode_on() else set(PRODUCTIVITY_IDS)
-    return available if enabled() else available-{"wellness"}
+    from .coverstudio.module import enabled as cover_enabled
+    if not enabled(): available.discard("wellness")
+    if not cover_enabled(): available.discard("coverstudio")
+    return available
 # software che non si abilitano da soli agli utenti "tutti" (User.apps = None): li vede il super amministratore e chi li ha
 # avuti esplicitamente nella scheda del membro (l'Intranet e' riservata ai super amministratori)
 OPT_IN = {a["id"] for a in APPS if a.get("opt_in")}
