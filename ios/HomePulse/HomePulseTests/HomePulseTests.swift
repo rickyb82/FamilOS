@@ -45,6 +45,26 @@ final class HomePulseTests:XCTestCase {
             let attachment=XCTAttachment(image:image);attachment.name="native-metric-\(index)-preview";attachment.lifetime = .keepAlways;add(attachment)
         }
     }
+    func testLatestMetricReadingUsesAcquisitionTimeAndNeverASleepMean(){
+        let now=Date(timeIntervalSince1970:1700000000)
+        let bootstrap:JSONValue = .object(["latest":.object(["spo2":.object(["value":.number(98),"captured_at":.number(1699999940)])]),"spo2_catalog":.object(["latest_sleep":.object(["display_percentage":.number(91),"ended_at":.number(1699900000)])])])
+        let selected=LatestMetricReading.select("spo2",bootstrap:bootstrap,points:[],now:now)
+        XCTAssertEqual(selected?.value,98);XCTAssertEqual(selected?.date.timeIntervalSince1970,1699999940)
+        let newer=ChartPoint(date:now,value:97)
+        XCTAssertEqual(LatestMetricReading.select("spo2",bootstrap:bootstrap,points:[newer],now:now)?.value,97)
+        XCTAssertNil(LatestMetricReading.select("spo2",bootstrap:.object(["spo2_catalog":bootstrap["spo2_catalog"]]),points:[],now:now))
+    }
+    @MainActor func testLatestHomeCardsRender()throws{
+        let now=Date(timeIntervalSince1970:1700000000)
+        let root=VStack(spacing:18){Text("ANTEPRIMA · DATI SINTETICI").font(.caption)
+            HStack(alignment:.top,spacing:12){LatestMetricCard(title:"Temperatura anello",point:ChartPoint(date:now,value:33.7),unit:"°C");LatestMetricCard(title:"SpO₂ · ultima misura",point:ChartPoint(date:now,value:98),unit:"%",digits:0)}
+            LatestMetricCard(title:"Respiro · ultima misura",point:ChartPoint(date:now,value:16.5),unit:"resp/min")
+            HStack(alignment:.top,spacing:12){LatestMetricCard(title:"Ultimo movimento",point:ChartPoint(date:now,value:20),unit:"s / record");LatestMetricCard(title:"Ultimi passi",point:ChartPoint(date:now,value:30),unit:"passi / record",digits:0)}
+            Spacer()
+        }.padding(20).frame(width:390,height:720,alignment:.top).background(Color.black).environment(\.colorScheme,.dark)
+        let renderer=ImageRenderer(content:root);renderer.scale=3
+        let attachment=XCTAttachment(image:try XCTUnwrap(renderer.uiImage));attachment.name="latest-home-readings-preview";attachment.lifetime = .keepAlways;add(attachment)
+    }
     func testHeartTrendRetainsRealCentralSamplesAndRanges(){
         let origin=Date(timeIntervalSince1970:1700000000)
         var points=(0..<1000).map{ChartPoint(date:origin.addingTimeInterval(Double($0)),value:Double(70+$0%7))}

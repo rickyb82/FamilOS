@@ -84,3 +84,6 @@ La vista cardiaca ordinaria riporta le ultime due ore; la vista breve di una ses
 ## Grafici di tutte le metriche
 
 La versione 28 estende linea centrale, fascia minimo–massimo, scale sui due lati e selezione di ora/valore a SpO₂, temperatura, respiro, movimento e passi. Movimento e passi restano valori per record, senza sommarli arbitrariamente nei gruppi di visualizzazione. La continuità del disegno usa la cadenza osservata per sorgente, solo dopo almeno tre intervalli: massimo 1,5 volte la mediana inferiore, con limite di 15 minuti. Cambi di sorgente e avvisi interrompono la linea; pochi punti isolati non inventano una cadenza. I campioni originali restano invariati. Sul web mobile l’etichetta passa sopra il grafico per lasciargli tutta la larghezza disponibile.
+
+
+La Home della versione 29 mostra le ultime letture elaborate di SpO₂, temperatura, respiro, movimento e passi con il loro orario originale di acquisizione. La media del sonno resta nella sezione Sonno e non prende più il posto dell’ultimo campione SpO₂. Un valore vecchio mantiene la propria data; non viene presentato come una nuova misura al momento della sincronizzazione. Il cambiamento riguarda la visualizzazione e non impone al firmware una frequenza di misurazione.

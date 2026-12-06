@@ -86,6 +86,12 @@ import UIKit
         peripheral=device;device.delegate=self
         if systemReconnectPending{status="Ricollegamento automatico gestito da iOS";writeBatteryDiagnostic();return}
         guard device.state != .connecting else{
+            if !foreground{
+                // A native pending request survives suspension. Do not attach
+                // a process timer that later cancels it while out of range.
+                connectionTimeout?.cancel();connectionTimeout=nil;systemReconnectPending=true
+                status="Ricollegamento automatico gestito da iOS";writeBatteryDiagnostic();return
+            }
             // iOS can restore an outstanding connect after an app update.
             // It has no process-owned timeout yet; reusing it without a
             // watchdog left the UI in Connecting indefinitely.
@@ -104,8 +110,12 @@ import UIKit
         status=chargeCheck ? "Monitoraggio carica · prossimo controllo Bluetooth programmato":"Connessione…"
         if device.state == .connected{centralManager(central,didConnect:device);return}
         central.connect(device,options:options)
+        if !foreground && !chargeCheck{
+            // The request and its optional start delay belong to CoreBluetooth.
+            // It can complete without keeping our process awake.
+            systemReconnectPending=true;status="Ricollegamento automatico gestito da iOS"
+        }else{watchConnection(device,delay:delay)}
         writeBatteryDiagnostic()
-        watchConnection(device,delay:delay)
     }
     private func watchConnection(_ device:CBPeripheral,delay:TimeInterval){
         connectionTimeout=Task{try? await Task.sleep(nanoseconds:UInt64((delay+30)*1_000_000_000));guard !Task.isCancelled,peripheral===device,!connected,!systemReconnectPending else{return};connectionTimeout=nil;connectionFailure="Collegamento non completato. Riprovo automaticamente.";lastConnectionError=connectionFailure;status=connectionFailure!;central.cancelPeripheralConnection(device);scheduleReconnect(after:5);writeBatteryDiagnostic()}
@@ -190,13 +200,13 @@ import UIKit
         guard desired else{central.cancelPeripheralConnection(peripheral);return}
         systemReconnectPending=false;cancelReconnect();reconnectFailures=0;connectionTimeout?.cancel();connectionFailure=nil;lastConnectionError=nil;waitingForChargeCheck=false;connected=true;ready=false;pairingAttempt=false;packetSession=UUID();packetJournal.reset();peripheral.delegate=self;peripheral.discoverServices([CBUUID(string:OuraWire.service)]);status="Verifica servizi anello…"
     }
-    func centralManager(_ central:CBCentralManager,didFailToConnect peripheral:CBPeripheral,error:Error?){connectionFailure=error.map{"Connessione non riuscita: \($0.localizedDescription)"};lastConnectionError=connectionFailure;lost()}
+    func centralManager(_ central:CBCentralManager,didFailToConnect peripheral:CBPeripheral,error:Error?){connectionFailure=error.map{"Connessione non riuscita: \($0.localizedDescription)"};lastConnectionError=connectionFailure;lost(failedToConnect:true)}
     func centralManager(_ central:CBCentralManager,didDisconnectPeripheral peripheral:CBPeripheral,error:Error?){lost()}
     func centralManager(_ central:CBCentralManager,didDisconnectPeripheral peripheral:CBPeripheral,timestamp:CFAbsoluteTime,isReconnecting:Bool,error:Error?){
         if isReconnecting && !desired{central.cancelPeripheralConnection(peripheral)}
         lost(systemReconnecting:isReconnecting)
     }
-    private func lost(systemReconnecting:Bool=false){
+    private func lost(systemReconnecting:Bool=false,failedToConnect:Bool=false){
         systemReconnectPending=systemReconnecting && desired
         historyPollTask?.cancel();historyPollTask=nil
         let scheduledDelay=chargeWakeDelay;chargeWakeDelay=nil;packetSession=UUID()
@@ -216,7 +226,13 @@ import UIKit
                 // A rejected connect can callback immediately, before an OS
                 // start-delay takes effect. Never resubmit inside that callback.
                 reconnectFailures=min(5,reconnectFailures+1);waitingForChargeCheck=false
-                scheduleReconnect(after:RingReconnectPolicy.delay(consecutiveFailures:reconnectFailures))
+                let delay=RingReconnectPolicy.delay(consecutiveFailures:reconnectFailures)
+                if !foreground && !failedToConnect{
+                    // Queue established-link recovery during this Bluetooth
+                    // callback, before iOS suspends the app. A Task.sleep here
+                    // can leave no native request registered at all.
+                    connect(peripheral,delay:delay)
+                }else{scheduleReconnect(after:delay)}
             }
         }else{waitingForChargeCheck=false}
     }
