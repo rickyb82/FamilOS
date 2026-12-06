@@ -31,4 +31,6 @@ I fork richiesti sono già alle revisioni incluse in `craft/revisions.json` alla
 
 Le immagini installate vanno ricostruite da queste sorgenti per garantire la stessa versione, compresi i file delle lingue. La cartella scrivibile deve esistere anche dopo il montaggio di `/data`, prima dell'avvio della CLI confinata. Le cache di compilazione sono separate per programma e tipo di immagine.
 
+Negli stack Orbita installati prima del passaggio ai sorgenti inclusi, verificare anche la configurazione Compose già presente: ciascuna build CLI/web deve ricevere `additional_contexts.craft_src` dalla propria cartella `craft/<app>` e la revisione fissata. La sola sostituzione del Dockerfile non migra quei servizi. Per ciascuna CLI servono inoltre `--automation-read-root /data` e `--automation-write-root /data/<app>`; la presenza di strumenti MCP non dimostra che l'editor possa leggere o salvare un file. La verifica di installazione deve creare un file sintetico, modificarlo, salvarlo di nuovo e controllare il contenuto persistito, prima della prova attraverso Emily. Queste verifiche non devono usare documenti personali.
+
 L'allineamento riguarda le funzioni del sistema qui elencate; non importa i moduli aziendali di EmilyOS, né sostituisce le politiche familiari o i dati personali.
