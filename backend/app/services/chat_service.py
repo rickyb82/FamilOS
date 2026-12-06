@@ -51,6 +51,30 @@ def _clip_result(text: str) -> str:
             "riassume nel database; non rispondere come se avessi visto tutto.]")
 
 
+def _tool_model_message(message: dict) -> dict:
+    """Keep file references in model context without changing the user-visible or stored tool output."""
+    blocks=message.get('content')
+    if not isinstance(blocks,list):
+        return message
+    result=[];changed=False
+    for block in blocks:
+        if not isinstance(block,dict) or block.get('type')!='tool_result':
+            result.append(block);continue
+        text=block.get('content') or '';refs=[];seen=set()
+        for artifact in block.get('artifacts') or []:
+            if not isinstance(artifact,dict):continue
+            fid=artifact.get('file_id')
+            if not isinstance(fid,str) or len(fid)!=32 or any(c not in '0123456789abcdef' for c in fid) or fid in text or fid in seen:
+                continue
+            seen.add(fid)
+            refs.append({'file_id':fid,'filename':str(artifact.get('filename') or '')})
+        if refs:
+            context='File allegati disponibili: usa questi file_id per leggere o modificare i file nei passaggi successivi.\n'+json.dumps(refs,ensure_ascii=False,separators=(',',':'))+'\n\n'+text
+            result.append({**block,'content':_clip_result(context)});changed=True
+        else:result.append(block)
+    return {**message,'content':result} if changed else message
+
+
 def _shrink_old_results(history: list[dict], start: int, budget: int) -> None:
     """Turni con centinaia di chiamate: oltre `budget` caratteri di risultati nel turno, i risultati piu' vecchi (non gli ultimi
     giri) diventano un promemoria, cosi' il contesto del modello non si riempie. Si sostituiscono gli elementi di `history` (copie):
@@ -501,7 +525,7 @@ async def run_turn(db: AsyncSession, user: User, conv: Conversation, text: str |
             return
 
     # ---- tool consentiti ----
-    history_for_tools = await build_history(conv, db)
+    history_for_tools = [_tool_model_message(m) for m in await build_history(conv, db)]
     tools = []
     for name, t in all_tools().items():
         if not tool_allowed(policy, name) or not mcp_manager.allowed_for(user.role, name):
@@ -786,7 +810,7 @@ async def run_turn(db: AsyncSession, user: User, conv: Conversation, text: str |
             if results:
                 db.add(Message(conversation_id=conv.id, role="tool", content=results))
                 await db.commit()
-        history.append({"role": "tool", "content": results})
+        history.append(_tool_model_message({"role": "tool", "content": results}))
 
 
 def _msg_out(m: Message) -> dict:

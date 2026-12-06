@@ -69,6 +69,26 @@ def _attr(obj, *names, default=None):
     return default
 
 
+_DESKTOP_ONLY_TOOLS = {
+    'wordcraft': {'ui_inspect', 'screenshot', 'click', 'key'},
+    'gridcraft': {'screenshot'},
+    'deckcraft': {'screenshot', 'call_app'},
+}
+
+
+def _headless_editor(cfg: ServerConfig) -> bool:
+    return cfg.name in _DESKTOP_ONLY_TOOLS and cfg.type == 'stdio' and Path(cfg.command).name == 'socat' and any(a.startswith('TCP:') for a in cfg.args)
+
+
+def _editor_description(cfg: ServerConfig, name: str, description: str) -> str:
+    if _headless_editor(cfg) and cfg.name == 'wordcraft':
+        if name in ('execute', 'batch'):
+            description += ' Per andare in fondo al documento usa caret.docEnd; type_text inserisce testo. Risolvi altri comandi con list_commands prima di eseguirli.'
+        elif name == 'list_commands':
+            description += ' Cerca con una sola parola chiave iniziale, ad esempio caret o text, e usa esattamente gli identificativi restituiti.'
+    return description
+
+
 _READ_ONLY_PREFIXES = ("list_", "get_", "inspect", "render", "read_", "describe", "search", "find", "validate", "export",
                        "select_", "help", "info", "preview", "snapshot")
 
@@ -240,7 +260,7 @@ def _describe(e: BaseException) -> str:
 
 class MCPManager:
     def __init__(self):
-        self._open: dict[tuple[str, str], str] = {}   # (server, conversazione) -> file aperto con i tool MCP
+        self._open: dict[tuple[str, str, str], str] = {}   # (server, membro, conversazione) -> file aperto
         self._supervisors: dict[str, asyncio.Task] = {}
         self.editor_conns: dict[tuple[str,str,str], Connection] = {}
         self._editor_lock = asyncio.Lock()
@@ -417,6 +437,22 @@ class MCPManager:
         conn.session = None
 
     # ---------------- connessione / disconnessione a caldo ----------------
+    @staticmethod
+    def _document_key(server: str, ctx: ToolContext) -> tuple[str,str,str]:
+        return server, str(ctx.user.id), ctx.conversation_id or ''
+
+    def _remember_document(self, server: str, tool: str, args: dict, ctx: ToolContext | None) -> None:
+        if ctx is None:
+            return
+        from .artcraft import APPS
+        if server not in APPS or not APPS[server]['save_tools']:
+            return
+        key=self._document_key(server,ctx)
+        if tool.startswith('new_'):
+            self._open.pop(key,None)
+        elif (tool.startswith('open_') or tool in APPS[server]['save_tools']) and args.get('path'):
+            self._open[key]=str(args['path'])
+
     async def connect(self, cfg: ServerConfig) -> Connection:
         async with self._connection_locks.setdefault(cfg.name,asyncio.Lock()):
             return await self._connect_once(cfg)
@@ -508,8 +544,10 @@ class MCPManager:
                         for t in listed.tools:
                             full = f"mcp__{cfg.name}__{t.name}"
                             conn.tools.append({"name": t.name, "description": t.description or ""})
+                            if _headless_editor(cfg) and t.name in _DESKTOP_ONLY_TOOLS[cfg.name]:
+                                continue
                             register_tool(Tool(
-                                spec=ToolSpec(full, f"[MCP {cfg.name}] {t.description or t.name}",
+                                spec=ToolSpec(full, f"[MCP {cfg.name}] {_editor_description(cfg,t.name,t.description or t.name)}",
                                               _attr(t, "inputSchema", "input_schema") or {"type": "object", "properties": {}}),
                                 fn=self._make_caller(cfg.name, t.name),
                             ))
@@ -558,7 +596,7 @@ class MCPManager:
                 if isinstance(args, ToolResult):
                     return args
             if server in _ARTCRAFT_APPS:
-                args = await _protect_save_path(server, tool, args, ctx, self._open.get((server, ctx.conversation_id or "")))   # mai sovrascrivere file altrui
+                args = await _protect_save_path(server, tool, args, ctx, self._open.get(self._document_key(server,ctx)))   # mai sovrascrivere file altrui
                 await _snapshot_before_save(server, tool, args, ctx)   # cronologia versioni: il contenuto precedente va in data/versions
             try:
                 res = await asyncio.wait_for(conn.session.call_tool(tool, arguments=args), timeout=180)
@@ -574,7 +612,7 @@ class MCPManager:
             from .artcraft import APPS as _ARTCRAFT, harvest_paths, register_saved_file, sidecar_files
             if server in _ARTCRAFT and not _attr(res, "isError", "is_error", default=False):
                 app = _ARTCRAFT[server]
-                key = (server, ctx.conversation_id or "")
+                key = self._document_key(server,ctx)
                 paths: list[str] = []
                 cmd = str(args.get("command") or args.get("id") or "")
                 if tool in app["save_tools"]:
@@ -654,6 +692,7 @@ class MCPManager:
         text = "\n".join(c.text for c in res.content if getattr(c, "type", "") == "text")
         if _attr(res, "isError", "is_error", default=False):
             raise RuntimeError(text[:500] or f"{tool} fallito")
+        self._remember_document(server,tool,args,ctx)
         return text
 
     async def call_raw(self, server: str, tool: str, args: dict, timeout: int = 180, *, ctx: ToolContext | None = None):
@@ -664,6 +703,7 @@ class MCPManager:
         res = await asyncio.wait_for(conn.session.call_tool(tool, arguments=args), timeout=timeout)
         if _attr(res, "isError", "is_error", default=False):
             raise RuntimeError("\n".join(c.text for c in res.content if getattr(c, "type", "") == "text")[:500] or f"{tool} fallito")
+        self._remember_document(server,tool,args,ctx)
         return res
 
     def is_connected(self, server: str) -> bool:

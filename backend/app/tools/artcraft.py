@@ -618,14 +618,16 @@ def register_tools(app: str) -> None:
             "write_document",
             "Crea un documento Word (.docx), PDF, ODT, RTF o HTML con il word processor WordCraft a partire da testo Markdown "
             "(titoli #, elenchi, grassetto, tabelle), oppure converte/estende un allegato (source_file_id) in un altro formato. "
+            "Per aggiungere testo in fondo a un Word esistente usa insieme source_file_id e content: il contenuto viene "
+            "accodato automaticamente e filename sceglie il nome della nuova copia. È il percorso preferito per appendici e integrazioni. "
             "Il file compare in chat pronto da scaricare. Per modifiche fini (stili, tabelle, revisioni) usa poi i tool "
             "mcp__wordcraft__* (open_document sul percorso del file, execute, save_document).",
             {"type": "object", "properties": {
                 "title": {"type": "string", "description": "Titolo del documento (diventa anche il nome file)"},
-                "content": {"type": "string", "description": "Contenuto in Markdown"},
+                "content": {"type": "string", "description": "Contenuto in Markdown per un nuovo documento; con source_file_id, testo da aggiungere in fondo al documento sorgente"},
                 "format": {"type": "string", "enum": list(APPS[WORDCRAFT]["formats"]), "description": "Formato di uscita (default docx)"},
                 "filename": {"type": "string", "description": "Nome file senza percorso (opzionale)"},
-                "source_file_id": {"type": "string", "description": "Id di un allegato da aprire/convertire al posto di content"}},
+                "source_file_id": {"type": "string", "description": "Id dell'allegato da aprire/convertire. Può essere combinato con content per aggiungere testo: l'originale resta conservato e viene creata una nuova copia"}},
              "required": []},
         )(write_document)
     elif app == GRIDCRAFT:
@@ -656,6 +658,8 @@ def register_tools(app: str) -> None:
             "(toglie pages), rotate (degrees 90/180/270, pages opzionali), split (every N pagine, o pages dove iniziare le parti), "
             "text (testo delle pagine), render (mostra pages come immagini), compress (riduce il peso), watermark (text in "
             "filigrana), from_images (immagini -> PDF), info (metadati e numero pagine). I file prodotti compaiono in chat. "
+            "Per leggere o modificare un risultato usa il file_id dell'allegato prodotto. Per la verifica ordinaria usa "
+            "action info o text con quel file_id: lo strumento gestisce apertura e chiusura del PDF. "
             "Per tutto il resto (moduli, firme, commenti, redazione, OCR, confronto) usa i tool mcp__pdfcraft__* "
             "(doc_open con il percorso del file, poi tool_search/tool_call; salva in " + str(settings.data_dir / "pdfcraft") + ").",
             {"type": "object", "properties": {

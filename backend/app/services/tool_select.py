@@ -153,7 +153,12 @@ def system_note(candidates: list[ToolSpec]) -> str:
             "\nRegole: non cercare sul web come funzionano Emily o i suoi strumenti (lo sai gia' da qui); non esistono "
             "strumenti per il filesystem o i percorsi del server, i file si passano per id; per un documento Word o PDF "
             "completo usa write_document in una sola chiamata (con source_file_id per partire da un modello, es. la carta "
-            "intestata: ne nasce una copia, l'originale resta); per un grafico usa run_code e salva il PNG nella cartella "
+            "intestata: ne nasce una copia, l'originale resta). Per aggiungere testo in fondo a un Word già allegato, "
+            "usa write_document con source_file_id e content insieme e filename per la nuova copia; poi verifica il testo. "
+            "Gli editor integrati sul server usano API documentali: per verificare usa get_text, read_range e inspect_document. "
+            "Per modifiche Word puntuali risolvi gli identificativi con list_commands usando una sola parola chiave; "
+            "per andare in fondo il comando è caret.docEnd e type_text inserisce il testo. "
+            "Per un grafico usa run_code e salva il PNG nella cartella "
             "corrente, poi passa il file per id. Scrivi in italiano, anche i messaggi intermedi.")
 
 
