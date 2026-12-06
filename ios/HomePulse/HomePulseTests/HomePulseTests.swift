@@ -65,6 +65,24 @@ final class HomePulseTests:XCTestCase {
         let renderer=ImageRenderer(content:root);renderer.scale=3
         let attachment=XCTAttachment(image:try XCTUnwrap(renderer.uiImage));attachment.name="latest-home-readings-preview";attachment.lifetime = .keepAlways;add(attachment)
     }
+    func testStaleNativeReconnectSurvivesBackgroundAndRecoversOnReturn(){
+        let origin=Date(timeIntervalSince1970:1700000000);var window=RingReconnectWindow()
+        window.requested(at:origin)
+        XCTAssertFalse(window.reserveRestart(at:origin.addingTimeInterval(3600),foreground:false,knownRingAdvertised:false))
+        XCTAssertTrue(window.reserveRestart(at:origin.addingTimeInterval(3601),foreground:true,knownRingAdvertised:false))
+        XCTAssertFalse(window.reserveRestart(at:origin.addingTimeInterval(3632),foreground:true,knownRingAdvertised:false))
+        XCTAssertTrue(window.reserveRestart(at:origin.addingTimeInterval(3661),foreground:true,knownRingAdvertised:false))
+        window.reset()
+        XCTAssertFalse(window.reserveRestart(at:origin.addingTimeInterval(7200),foreground:true,knownRingAdvertised:true))
+    }
+    func testKnownRingAdvertisementCanRecoverStaleBackgroundRequestWithoutTimer(){
+        let origin=Date(timeIntervalSince1970:1700000000);var window=RingReconnectWindow()
+        window.requested(at:origin,delay:5)
+        XCTAssertFalse(window.reserveRestart(at:origin.addingTimeInterval(49),foreground:false,knownRingAdvertised:true))
+        XCTAssertTrue(window.reserveRestart(at:origin.addingTimeInterval(50),foreground:false,knownRingAdvertised:true))
+        XCTAssertFalse(window.reserveRestart(at:origin.addingTimeInterval(95),foreground:false,knownRingAdvertised:true))
+        XCTAssertTrue(window.reserveRestart(at:origin.addingTimeInterval(110),foreground:false,knownRingAdvertised:true))
+    }
     func testHeartTrendRetainsRealCentralSamplesAndRanges(){
         let origin=Date(timeIntervalSince1970:1700000000)
         var points=(0..<1000).map{ChartPoint(date:origin.addingTimeInterval(Double($0)),value:Double(70+$0%7))}
