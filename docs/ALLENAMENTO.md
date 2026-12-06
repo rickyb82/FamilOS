@@ -79,3 +79,8 @@ Le righe dei grafici hanno altezza definita e separazione propria; la dimensione
 La traccia cardiaca raggruppa i campioni per intervallo di visualizzazione: il punto centrale è una lettura reale, la fascia chiara conserva minimo e massimo osservati. Minimo e massimo complessivi restano espliciti. Le misure ordinarie usano un collegamento tratteggiato solo fino a 7,5 minuti; vuoti più lunghi, cambi di sorgente e avvisi interrompono la traccia. Per il flusso denso il limite resta 8 secondi. Nessun dato viene modificato nel database o nel CSV.
 
 La vista cardiaca ordinaria riporta le ultime due ore; la vista breve di una sessione mantiene i cinque minuti e le date del periodo selezionato. Il sonno usa righe indipendenti per Sveglio, REM, Leggero e Profondo, con dettagli esterni ai segmenti. Simboli sconosciuti mantengono le proprie posizioni e non diventano una fase nota.
+
+
+## Grafici di tutte le metriche
+
+La versione 28 estende linea centrale, fascia minimo–massimo, scale sui due lati e selezione di ora/valore a SpO₂, temperatura, respiro, movimento e passi. Movimento e passi restano valori per record, senza sommarli arbitrariamente nei gruppi di visualizzazione. La continuità del disegno usa la cadenza osservata per sorgente, solo dopo almeno tre intervalli: massimo 1,5 volte la mediana inferiore, con limite di 15 minuti. Cambi di sorgente e avvisi interrompono la linea; pochi punti isolati non inventano una cadenza. I campioni originali restano invariati. Sul web mobile l’etichetta passa sopra il grafico per lasciargli tutta la larghezza disponibile.

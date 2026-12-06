@@ -141,3 +141,26 @@ it('shows real central samples and a range instead of same-time vertical strokes
   expect(screen.getByText(/Fascia chiara/)).toBeTruthy()
   expect(points).toHaveLength(5)
 })
+
+
+it('connects regular metric readings without bridging missing periods or changing their values', () => {
+  const points=[0,300,600,900,1200,6000].map((t,i)=>({t,v:95+i%4,source:'synthetic-oxygen'}))
+  const trend=model.metricTrend(points,0,6000)
+  expect(trend.map(p=>p.segment)).toEqual([0,0,0,0,0,1])
+  expect(trend.every(p=>points.includes(p.point))).toBe(true)
+  const warned=[...points.slice(0,4),{...points[4],warnings:['contact']},points[5]]
+  expect(new Set(model.metricTrend(warned,0,6000).map(p=>p.segment)).size).toBe(3)
+  expect(model.metricTrend([{t:0,v:1},{t:3600,v:2}],0,3600).map(p=>p.segment)).toEqual([0,1])
+})
+
+it.each([['%','dots'],['°C','dots'],['resp/min','dots'],['s / record','bars'],['passi / record','bars']] as const)('uses the same readable trend, extrema and selection for %s', (unit,kind) => {
+  const points=[0,60,120,180,240,1000].map((t,i)=>({t,v:i+10,source:'synthetic'}))
+  const {container}=render(<LinePlot points={points} start={0} end={1000} color="teal" kind={kind} unit={unit} label="Metrica sintetica" />)
+  expect(container.querySelectorAll('polyline')).toHaveLength(1)
+  expect(container.querySelectorAll('.wl-y-axis-left span').length).toBeGreaterThan(1)
+  expect(container.querySelector('.wl-y-axis-left')?.textContent).toBe(container.querySelector('.wl-y-axis-right')?.textContent)
+  expect(container.querySelector('.wl-heart-legend')?.textContent).toContain(unit)
+  const dots=container.querySelectorAll('circle');fireEvent.click(dots[2])
+  expect(container.querySelector('output')?.textContent).toContain(`12 ${unit}`)
+  expect(points.map(p=>p.v)).toEqual([10,11,12,13,14,15])
+})

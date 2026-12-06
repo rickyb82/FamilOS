@@ -218,13 +218,14 @@ export function chartEnvelope(values: TimePoint[], start: number, end: number, c
 /** Presentation only: an actual central sample and real min/max per time cell.
  * Ordinary measurements may be joined with a dashed trend up to 7.5 minutes;
  * longer gaps, source changes and warnings always remain separate. */
-export function heartTrend(values: TimePoint[], start: number, end: number, columns = 120) {
+export function heartTrend(values: TimePoint[], start: number, end: number, columns = 120, gaps?: Map<string, number>) {
+  columns = Math.max(1, Math.min(900, Math.floor(columns) || 1))
   const sorted = values.filter(p => Number.isFinite(p.t) && Number.isFinite(p.v) && p.t >= start && p.t <= end).sort((a,b) => a.t-b.t)
   const cells: Array<{ samples: TimePoint[]; segment: number; key: number }> = []
   let segment = 0, previous: TimePoint | undefined
   for (const point of sorted) {
-    const ordinary = point.source === 'oura-ordinary-history' && previous?.source === point.source
-    const gap = ordinary ? 450 : 8
+    const ordinary = !gaps && point.source === 'oura-ordinary-history' && previous?.source === point.source
+    const gap = gaps?.get(point.source ?? '') ?? (ordinary ? 450 : 8)
     if (previous && (point.t < previous.t || point.t-previous.t > gap || point.source !== previous.source || point.warnings?.length || previous.warnings?.length)) segment++
     const key = Math.min(columns-1,Math.floor((point.t-start)/Math.max(1,end-start)*columns))
     const last = cells[cells.length-1]
@@ -235,7 +236,7 @@ export function heartTrend(values: TimePoint[], start: number, end: number, colu
   const result = cells.map(cell => {
     const ranked=[...cell.samples].sort((a,b)=>a.v-b.v)
     return { point:ranked[Math.floor((ranked.length-1)/2)],low:ranked[0].v,high:ranked[ranked.length-1].v,
-      count:ranked.length,segment:cell.segment,ordinary:ranked[0].source==='oura-ordinary-history' }
+      count:ranked.length,segment:cell.segment,ordinary:!gaps && ranked[0].source==='oura-ordinary-history' }
   })
   if(result.length<=640)return result
   const retained=new Set<number>([0,result.length-1])
@@ -244,6 +245,25 @@ export function heartTrend(values: TimePoint[], start: number, end: number, colu
   for(let i=1;i<result.length;i++){if(result[i].low<result[lowest].low)lowest=i;if(result[i].high>result[highest].high)highest=i}
   retained.add(lowest);retained.add(highest)
   return [...retained].sort((a,b)=>a-b).map(i=>result[i])
+}
+/** Only connect neighbouring metric readings at their observed cadence.
+ * Require three same-source intervals; cap continuity at 15 minutes. */
+export function metricTrend(values: TimePoint[], start: number, end: number, columns = 120) {
+  const sorted = values.filter(p => Number.isFinite(p.t) && Number.isFinite(p.v) && p.t >= start && p.t <= end).sort((a,b) => a.t-b.t)
+  const intervals = new Map<string, number[]>()
+  for (let i=1;i<sorted.length;i++) {
+    const a=sorted[i-1],b=sorted[i],gap=b.t-a.t
+    if (gap>0 && a.source===b.source && !a.warnings?.length && !b.warnings?.length) {
+      const key=b.source ?? '', list=intervals.get(key) ?? []
+      list.push(gap);intervals.set(key,list)
+    }
+  }
+  const gaps=new Map<string,number>()
+  for (const [source,list] of intervals) {
+    list.sort((a,b)=>a-b)
+    gaps.set(source,list.length>=3 ? Math.max(8,Math.min(900,list[Math.floor((list.length-1)/2)]*1.5)) : 8)
+  }
+  return heartTrend(sorted,start,end,columns,gaps)
 }
 export function analysisCsv(analysis: WellnessAnalysis): string {
   const lines = ['timestamp_utc,serie,valore,origine,modello,provvisorio,interpolato']
