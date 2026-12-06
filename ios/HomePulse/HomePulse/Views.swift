@@ -564,6 +564,10 @@ struct FoodDiaryView:View {
         DatePicker("Giornata",selection:$client.date,in:...Date(),displayedComponents:.date).disabled(client.busy || client.draft != nil)
         Text("Il tuo equilibrio, giorno per giorno").font(.title2.bold()).frame(maxWidth:.infinity,alignment:.leading)
         if client.report != .null{summary}
+        if client.estimating{Card(title:"Stima alimentare in corso"){
+            HStack{ProgressView();Text("FamilOS sta analizzando alimenti e quantità.").font(.footnote)}
+            Button("Annulla stima"){client.cancelEstimate()}.buttonStyle(.bordered)
+        }}
         if let draft=client.draft{editor(draft)}else{Button{client.begin()}label:{Label("Aggiungi pasto",systemImage:"plus.circle.fill").frame(maxWidth:.infinity).padding()}.buttonStyle(.borderedProminent).disabled(client.busy)}
         if !client.pending.isEmpty{Card(title:"In attesa di invio"){Text("\(client.pending.count) pasti conservati sul telefono. Verranno rimossi dopo la conferma di FamilOS.");Button("Riprova sincronizzazione"){Task{await client.syncPending();await client.refresh()}}}}
         if !client.status.isEmpty{Text(client.status).font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)}

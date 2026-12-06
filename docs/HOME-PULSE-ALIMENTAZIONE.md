@@ -95,3 +95,18 @@ metodo e copertura, senza ricavare calorie dai soli BPM.
 
 Fonti: https://www.niddk.nih.gov/health-information/weight-management/body-weight-planner
 https://www.efsa.europa.eu/en/topics/topic/dietary-reference-values
+
+### Stima AI e annullamento
+
+La stima alimentare segue il catalogo personale dei modelli FamilOS, compreso
+il modello predefinito o fissato per il proprietario. Un errore del provider
+o una risposta troncata non diventano una stima vuota o un pasto salvato.
+L’iPhone mostra l’avanzamento e permette di annullare la richiesta conservando
+la descrizione. Una risposta arrivata dopo l’annullamento non sovrascrive
+la bozza, né modifica una nuova richiesta.
+
+La connessione iOS17+ abilita la riconnessione di sistema Core Bluetooth e
+rispetta il callback isReconnecting: un ricollegamento già gestito da iOS non
+viene annullato o duplicato dal watchdog dell’app. I controlli programmati sul
+caricatore conservano il proprio percorso. La scadenza del polling storico
+non costituisce una garanzia di risveglio periodico del processo in background.

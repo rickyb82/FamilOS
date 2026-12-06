@@ -3,6 +3,24 @@ import SQLite3
 @testable import HomePulse
 
 final class HomePulseTests:XCTestCase {
+    @MainActor func testFoodEstimateCanBeCancelledWithoutLateOverwrite()async throws{
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("food.sqlite3")
+        let store=try EventStore(url:url)
+        let api=WellnessAPI(store:store,folder:url.deletingLastPathComponent().appendingPathComponent("uploads"),credentials:{nil},monitorNetwork:false)
+        var reply:CheckedContinuation<JSONValue,Error>?
+        let client=FoodDiaryClient(api:api,store:store,estimateRequest:{_ in try await withCheckedThrowingContinuation{reply=$0}})
+        client.draft=FoodEntry(text:"100 g di riso",items:[FoodItem()])
+        let pending=Task{await client.estimate()}
+        for _ in 0..<1000{if reply != nil{break};await Task.yield()}
+        XCTAssertNotNil(reply);XCTAssertTrue(client.busy);XCTAssertTrue(client.estimating)
+        client.cancelEstimate();client.draft?.text="Testo corretto"
+        XCTAssertFalse(client.busy);XCTAssertFalse(client.estimating)
+        reply?.resume(returning:.object(["items":.array([.object(["name":.string("Risposta tardiva"),"quantity":.string("una porzione")])])]))
+        await pending.value
+        XCTAssertEqual(client.draft?.text,"Testo corretto");XCTAssertEqual(client.draft?.items.first?.name,"")
+        XCTAssertTrue(client.status.contains("annullata"))
+        await api.stopForTesting()
+    }
     func testOrdinaryHeartHistoryIsVisibleAndDoesNotReplaceNewerLive(){
         let now=Date(timeIntervalSince1970:1700000600)
         let stored:JSONValue = .object(["source":.string("oura-ordinary-history"),"bpm":.number(75),"captured_at":.number(1700000000)])

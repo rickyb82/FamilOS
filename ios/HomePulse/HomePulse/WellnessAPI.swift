@@ -240,9 +240,15 @@ final class WellnessAPI:NSObject,URLSessionDataDelegate,URLSessionTaskDelegate,@
     @Published var draft:FoodEntry?{didSet{persistDraft()}}
     @Published private(set) var pending:[FoodEntry]=[]
     @Published var status="";@Published private(set) var busy=false
+    @Published private(set) var estimating=false
+    private var estimateTask:Task<JSONValue,Error>?;private var estimateGeneration=UUID()
     private let api:WellnessAPI;private let store:EventStore
+    private let estimateRequest:(String)async throws->JSONValue
     private var scope:String?;private var account:Credentials?;private var flushing=false
-    init(api:WellnessAPI,store:EventStore){self.api=api;self.store=store}
+    init(api:WellnessAPI,store:EventStore,estimateRequest:((String)async throws->JSONValue)?=nil){
+        self.api=api;self.store=store
+        self.estimateRequest=estimateRequest ?? {text in try await api.request(path:"nutrition/estimate",method:"POST",body:.object(["text":.string(text)]))}
+    }
     private func prepare()async throws{
         guard let c=SecureStore.credentials() else{throw AppError.message("Associa prima FamilOS")}
         let key="food.\(c.server.host ?? "server").\(c.device_id)"
@@ -286,14 +292,24 @@ final class WellnessAPI:NSObject,URLSessionDataDelegate,URLSessionTaskDelegate,@
     func begin(){draft=FoodEntry(date:FoodCalendar.key(date),items:[FoodItem()],estimated:false)}
     func edit(_ value:JSONValue){draft=try? JSONDecoder().decode(FoodEntry.self,from:JSONEncoder().encode(value))}
     func estimate()async{
-        guard !busy,let entry=draft else{return};busy=true;defer{busy=false}
+        guard !busy,let entry=draft else{return}
+        let token=UUID();estimateGeneration=token;busy=true;estimating=true;status="Stima AI in corso…"
+        let task=Task{try await estimateRequest(entry.text)}
+        estimateTask=task
+        defer{if estimateGeneration==token{estimateTask=nil;busy=false;estimating=false}}
         do{
-            let value=try await api.request(path:"nutrition/estimate",method:"POST",body:.object(["text":.string(entry.text)]))
+            let value=try await task.value
+            guard estimateGeneration==token,draft?.id==entry.id,draft?.text==entry.text else{return}
             let items=try JSONDecoder().decode([FoodItem].self,from:JSONEncoder().encode(value["items"]))
             var updated=entry;updated.items=items;updated.assumptions=value["assumptions"].string ?? "";updated.estimated=true;draft=updated
             status=value["questions"].array.compactMap(\.string).joined(separator:" ")
             if status.isEmpty{status="Stima pronta: controlla quantità e valori, poi conferma."}
-        }catch{status=error.localizedDescription}
+        }catch{if estimateGeneration==token{status=error.localizedDescription}}
+    }
+    func cancelEstimate(){
+        guard estimating else{return}
+        estimateGeneration=UUID();estimateTask?.cancel();estimateTask=nil;busy=false;estimating=false
+        status="Stima annullata. La descrizione è conservata."
     }
     func save()async{
         guard !busy,let entry=draft,!entry.items.isEmpty,entry.items.allSatisfy({!$0.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}) else{return}

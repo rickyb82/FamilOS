@@ -240,7 +240,7 @@ async def nutrition_estimate(body:MealDescription,user:User=Depends(nutrition_ow
     nutrition_limiter.check(user.id)
     try:return await asyncio.wait_for(estimate_meal(body.text,user,db),timeout=60)
     except StoreError as exc:raise _error(exc) from None
-    except (TimeoutError,httpx.HTTPError):raise HTTPException(503,'AI momentaneamente non disponibile. La descrizione non è stata cancellata; riprova o inserisci i valori manualmente.') from None
+    except (TimeoutError,httpx.HTTPError,RuntimeError):raise HTTPException(503,'AI momentaneamente non disponibile. La descrizione non è stata cancellata; riprova o inserisci i valori manualmente.') from None
 
 
 @router.put('/nutrition/entries/{entry_id}')
