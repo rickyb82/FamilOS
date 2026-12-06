@@ -490,21 +490,23 @@ struct AppArchiveSnapshot:Sendable {
     }
 
 }
-struct ChartPoint:Identifiable,Sendable {var date:Date;var value:Double;var segment:Int?=nil;var source:String?=nil;var id:String{"\(date.timeIntervalSince1970.bitPattern)-\(value.bitPattern)"}}
+struct ChartPoint:Identifiable,Sendable {var date:Date;var value:Double;var segment:Int?=nil;var source:String?=nil;var warning:Bool=false;var id:String{"\(date.timeIntervalSince1970.bitPattern)-\(value.bitPattern)"}}
 struct HeartTrendBucket:Identifiable {
     let point:ChartPoint;let low:Double;let high:Double;let count:Int;let segment:Int
     var ordinary:Bool{point.source=="oura-ordinary-history"}
     var id:String{"\(segment)-\(point.id)"}
 }
 enum HeartTrend {
-    static func buckets(_ points:[ChartPoint],start:Date,end:Date,columns:Int=100)->[HeartTrendBucket]{
+    static func buckets(_ points:[ChartPoint],start:Date,end:Date,columns:Int=100,gaps:[String:TimeInterval]?=nil)->[HeartTrendBucket]{
+        let columns=max(1,min(900,columns))
         let sorted=points.filter{$0.value.isFinite && $0.date>=start && $0.date<=end}.sorted{$0.date<$1.date}
         var cells:[(key:Int,segment:Int,points:[ChartPoint])]=[];var segment=0;var previous:ChartPoint?
         for point in sorted{
             if let previous{
                 let ordinary=point.source=="oura-ordinary-history" && previous.source==point.source
                 let gap=point.date.timeIntervalSince(previous.date)
-                if gap<0 || gap>(ordinary ? 450:8) || point.source != previous.source || (!ordinary && point.segment != previous.segment){segment+=1}
+                let limit=gaps?[point.source ?? ""] ?? (ordinary ? 450:8)
+                if gap<0 || gap>limit || point.source != previous.source || point.warning || previous.warning || (gaps==nil && !ordinary && point.segment != previous.segment){segment+=1}
             }
             let key=min(columns-1,Int(point.date.timeIntervalSince(start)/max(1,end.timeIntervalSince(start))*Double(columns)))
             if let last=cells.last,last.key==key,last.segment==segment{cells[cells.count-1].points.append(point)}
@@ -517,9 +519,49 @@ enum HeartTrend {
         }
     }
 }
+enum MetricTrend {
+    static func buckets(_ points:[ChartPoint],start:Date,end:Date,columns:Int=100)->[HeartTrendBucket]{
+        let sorted=points.filter{$0.value.isFinite && $0.date>=start && $0.date<=end}.sorted{$0.date<$1.date}
+        var intervals:[String:[TimeInterval]]=[:]
+        for (a,b) in zip(sorted,sorted.dropFirst()){
+            let gap=b.date.timeIntervalSince(a.date)
+            if gap>0,a.source==b.source,!a.warning,!b.warning{intervals[b.source ?? "",default:[]].append(gap)}
+        }
+        var gaps:[String:TimeInterval]=[:]
+        for (source,list) in intervals{
+            let ranked=list.sorted()
+            gaps[source]=ranked.count>=3 ? max(8,min(900,ranked[(ranked.count-1)/2]*1.5)):8
+        }
+        let result=HeartTrend.buckets(sorted,start:start,end:end,columns:columns,gaps:gaps)
+        guard result.count>640 else{return result}
+        var retained=Set([0,result.count-1])
+        for i in 0..<636{retained.insert(i*(result.count-1)/635)}
+        if let low=result.indices.min(by:{result[$0].low<result[$1].low}){retained.insert(low)}
+        if let high=result.indices.max(by:{result[$0].high<result[$1].high}){retained.insert(high)}
+        return retained.sorted().map{result[$0]}
+    }
+}
+struct MetricChartScale {
+    let lower:Double;let upper:Double;let ticks:[Double]
+    init(minimum:Double,maximum:Double,unit:String,fromZero:Bool=false){
+        let spread=max(1,maximum-minimum)
+        let bottom=fromZero ? 0:max(minimum>=0 ? 0:-Double.greatestFiniteMagnitude,minimum-spread*0.1)
+        let top=unit=="%" && maximum<=100 ? min(100,maximum+spread*0.1):maximum+spread*0.1
+        let target=max(0.01,(top-bottom)/3),power=pow(10,floor(log10(target)))
+        let factor=[1.0,2,5,10].first{$0*power>=target} ?? 10
+        let step=max(fromZero || unit=="%" ? 1:0.01,factor*power)
+        lower=floor(bottom/step)*step
+        let rounded=ceil(top/step)*step
+        upper=max(lower+step,unit=="%" && maximum<=100 ? min(100,rounded):rounded)
+        var values:[Double]=[];var value=lower
+        while value<=upper+step*0.001{values.append(value);value+=step}
+        if abs((values.last ?? lower)-upper)>step*0.001{values.append(upper)}
+        ticks=values
+    }
+}
 enum ChartSeries {
     static func decode(_ value:JSONValue)->[ChartPoint]{
-        let points:[ChartPoint]=value.array.compactMap{v in guard let t=v["t"].number,let number=v["v"].number,t.isFinite,number.isFinite else{return nil};return ChartPoint(date:Date(timeIntervalSince1970:t),value:number,segment:v["segment"].number.map{Int($0)},source:v["source"].string)}
+        let points:[ChartPoint]=value.array.compactMap{v in guard let t=v["t"].number,let number=v["v"].number,t.isFinite,number.isFinite else{return nil};return ChartPoint(date:Date(timeIntervalSince1970:t),value:number,segment:v["segment"].number.map{Int($0)},source:v["source"].string,warning:!v["warnings"].array.isEmpty)}
         var previous:Date?;var segment=0
         return points.sorted{$0.date<$1.date}.map{point in
             var point=point

@@ -20,6 +20,31 @@ final class HomePulseTests:XCTestCase {
         XCTAssertTrue(rendered)
         let attachment=XCTAttachment(image:image);attachment.name="native-cardio-sleep-preview";attachment.lifetime = .keepAlways;add(attachment)
     }
+    func testMetricTrendKeepsRealReadingsAndBreaksLongGaps(){
+        let origin=Date(timeIntervalSince1970:1700000000)
+        let points=[0,300,600,900,1200,6000].enumerated().map{index,seconds in ChartPoint(date:origin.addingTimeInterval(Double(seconds)),value:Double(95+index%4),source:"synthetic")}
+        let result=MetricTrend.buckets(points,start:origin,end:origin.addingTimeInterval(6000))
+        XCTAssertEqual(result.map(\.segment),[0,0,0,0,0,1])
+        XCTAssertTrue(result.allSatisfy{cell in points.contains{$0.id==cell.point.id}})
+        var warned=points;warned[4].warning=true
+        XCTAssertEqual(Set(MetricTrend.buckets(warned,start:origin,end:origin.addingTimeInterval(6000)).map(\.segment)).count,3)
+        let scale=MetricChartScale(minimum:93,maximum:100,unit:"%")
+        XCTAssertLessThanOrEqual(scale.upper,100);XCTAssertLessThanOrEqual(scale.lower,93)
+        let counts=MetricChartScale(minimum:3,maximum:42,unit:"passi / record",fromZero:true)
+        XCTAssertEqual(counts.lower,0);XCTAssertGreaterThanOrEqual(counts.upper,42)
+    }
+    @MainActor func testNativeMetricPreviewsRender()async throws{
+        let origin=Date(timeIntervalSince1970:1700000000)
+        let metrics=[("SpO₂",97.0,2.0),("Temperatura",33.0,1.3),("Respiro",16.0,2.0),("Movimento",15.0,12.0),("Passi",70.0,65.0)]
+        for (index,metric) in metrics.enumerated(){
+            let (title,base,amplitude)=metric
+            let points=(0..<25).filter{!(11...14).contains($0)}.map{ChartPoint(date:origin.addingTimeInterval(Double($0)*300),value:base+sin(Double($0)/3)*amplitude,source:"synthetic")}
+            let root=VStack(alignment:.leading,spacing:22){Text("ANTEPRIMA · DATI SINTETICI").font(.caption);Text(title).font(.title2.bold());MetricHistoryChart(title:title,points:points,start:origin,end:origin.addingTimeInterval(7200));Spacer()}.padding(20).background(Color(uiColor:.systemBackground)).environment(\.colorScheme,.dark)
+            let renderer=ImageRenderer(content:root.frame(width:390,height:650,alignment:.topLeading));renderer.scale=3
+            let image=try XCTUnwrap(renderer.uiImage)
+            let attachment=XCTAttachment(image:image);attachment.name="native-metric-\(index)-preview";attachment.lifetime = .keepAlways;add(attachment)
+        }
+    }
     func testHeartTrendRetainsRealCentralSamplesAndRanges(){
         let origin=Date(timeIntervalSince1970:1700000000)
         var points=(0..<1000).map{ChartPoint(date:origin.addingTimeInterval(Double($0)),value:Double(70+$0%7))}

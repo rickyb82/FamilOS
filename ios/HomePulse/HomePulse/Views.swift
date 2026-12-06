@@ -401,10 +401,50 @@ struct PlanEditor:View{
 private let diaryMetrics=[("heart_rate","Battito"),("spo2","SpO₂"),("temperature","Temperatura"),("respiratory_rate","Respiro"),("motion","Movimento"),("step_increments","Passi")]
 struct MetricHistoryChart:View{
     let title:String;let points:[ChartPoint];var start:Date?=nil;var end:Date?=nil
+    @State private var selectedDate:Date?
     var domain:ClosedRange<Date>{let a=start ?? points.first?.date ?? Date(),b=end ?? points.last?.date ?? Date();return a...max(a.addingTimeInterval(1),b)}
-    var body:some View{if title=="Battito"{HeartHistoryChart(points:points,start:start,end:end)}else{Chart(points){point in
-        PointMark(x:.value("Ora",point.date),y:.value(title,point.value)).foregroundStyle(.teal).symbolSize(12)
-    }.chartXScale(domain:domain).chartYScale(domain:.automatic(includesZero:false)).frame(height:180).accessibilityLabel("Grafico \(title)")}}
+    private var unit:String{switch title{case "SpO₂":return "%";case "Temperatura":return "°C";case "Respiro":return "resp/min";case "Movimento":return "s / record";case "Passi":return "passi / record";default:return ""}}
+    private var color:Color{switch title{case "Temperatura":return .orange;case "Respiro":return .cyan;case "Movimento":return .purple;case "Passi":return .green;default:return .teal}}
+    private var perRecord:Bool{title=="Movimento" || title=="Passi"}
+    private func number(_ value:Double)->String{value.formatted(.number.precision(.fractionLength(0...(perRecord ? 0:1))))}
+    var body:some View{
+        if title=="Battito"{HeartHistoryChart(points:points,start:start,end:end)}else{
+            let range=domain,buckets=MetricTrend.buckets(points,start:range.lowerBound,end:range.upperBound)
+            let low=buckets.map(\.low).min() ?? 0,high=buckets.map(\.high).max() ?? 1
+            let scale=MetricChartScale(minimum:low,maximum:high,unit:unit,fromZero:perRecord)
+            let selected=selectedDate.flatMap{date in buckets.min{abs($0.point.date.timeIntervalSince(date))<abs($1.point.date.timeIntervalSince(date))}} ?? buckets.last
+            VStack(alignment:.leading,spacing:10){
+                if let selected{
+                    HStack(alignment:.firstTextBaseline){
+                        Text(number(selected.point.value)).font(.title2.bold()).monospacedDigit()
+                        Text(unit).font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Text(romeDate(selected.point.date,pattern:"d MMM, HH:mm")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text("Min \(number(low)) · Max \(number(high)) \(unit)").font(.caption).foregroundStyle(.secondary)
+                    Text("\(romeDate(range.lowerBound,pattern:"d MMM HH:mm")) → \(romeDate(range.upperBound,pattern:"d MMM HH:mm")) · Roma").font(.caption2).foregroundStyle(.secondary)
+                    Chart{
+                        ForEach(buckets){bucket in
+                            AreaMark(x:.value("Ora",bucket.point.date),yStart:.value("Minimo",bucket.low),yEnd:.value("Massimo",bucket.high),series:.value("Tratto",bucket.segment)).foregroundStyle(color.opacity(0.13))
+                            LineMark(x:.value("Ora",bucket.point.date),y:.value(title,bucket.point.value),series:.value("Tratto",bucket.segment)).foregroundStyle(color).lineStyle(StrokeStyle(lineWidth:2.2))
+                            PointMark(x:.value("Ora",bucket.point.date),y:.value(title,bucket.point.value)).foregroundStyle(color).symbolSize(buckets.count<60 ? 16:5)
+                        }
+                    }.chartLegend(.hidden).chartXScale(domain:range).chartYScale(domain:scale.lower...scale.upper)
+                        .chartXSelection(value:$selectedDate)
+                        .chartXAxis{AxisMarks(values:.automatic(desiredCount:3)){value in
+                            AxisTick();AxisValueLabel{if let date=value.as(Date.self){Text(romeDate(date,pattern:range.upperBound.timeIntervalSince(range.lowerBound)>=86400 ? "d/M HH:mm":"HH:mm"))}}
+                        }}
+                        .chartYAxis{
+                            AxisMarks(position:.leading,values:scale.ticks){value in AxisGridLine(stroke:StrokeStyle(lineWidth:0.5,dash:[3,4]));AxisValueLabel{if let n=value.as(Double.self){Text(number(n))}}}
+                            AxisMarks(position:.trailing,values:scale.ticks){value in AxisValueLabel{if let n=value.as(Double.self){Text(number(n))}}}
+                        }
+                        .font(.caption2).frame(height:190).accessibilityLabel("\(title), \(unit) e orari di acquisizione")
+                    Text("Campione centrale reale · fascia minimo–massimo. Tocca il grafico per leggere ora e valore. Gli intervalli lunghi restano vuoti.").font(.caption2).foregroundStyle(.secondary)
+                    if perRecord{Text("Valori per record, non totali del periodo.").font(.caption2).foregroundStyle(.secondary)}
+                }else{Text("Nessun campione nel periodo selezionato").foregroundStyle(.secondary)}
+            }
+        }
+    }
 }
 struct DiaryView:View{
     @EnvironmentObject var model:AppModel
