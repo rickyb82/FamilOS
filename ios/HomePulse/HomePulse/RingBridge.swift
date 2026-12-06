@@ -34,7 +34,7 @@ import UIKit
     private var lastLivePacketAt:Date?;private var lastValidLivePacketAt:Date?
     private var livePacketCount=0;private var validLivePacketCount=0;private var stateFilteredValidIbiCount=0;private var flagFilteredValidIbiCount=0
     @Published var spo2Status="SpO₂: configurazione da verificare"
-    @Published private(set) var spo2CycleMinutes=5
+    @Published private(set) var spo2CycleMinutes=1
     @Published var spo2ProbeActive=false
     private var spo2Probe:SpO2ProbeControl?
     private var spo2ProbeCounts:[String:Int]=[:];private var spo2ProbeSeen=Set<Data>()
@@ -415,11 +415,11 @@ import UIKit
         spo2Before=before;let key="spo2.parameters.\(logicalRing ?? "unbound")"
         let cycleKey="spo2.cycle.\(logicalRing ?? "unbound")"
         let savedCycle=try await store.perform{$0.load(Int.self,key:cycleKey)}
-        spo2CycleMinutes=[1,5,15].contains(savedCycle ?? 5) ? (savedCycle ?? 5):5
+        spo2CycleMinutes=[1,5,15].contains(savedCycle ?? 1) ? (savedCycle ?? 1):1
         if before.mode != 1{try OuraWire.ack(await exchange(Data([0x2f,3,0x22,4,1]),tag:0x2f,extended:0x23),extended:0x23,feature:4)}
         if let parameters=OuraWire.spo2AutomaticParameters(capabilityVersion:version,cycleMinutes:spo2CycleMinutes){
             let desired=parameters.hex,cached=try await store.perform{$0.load(String.self,key:key)}
-            if before.mode != 1 || cached != desired{
+            if cached != desired{
                 try OuraWire.ack(await exchange(parameters,tag:0x2f,extended:0x2a),extended:0x2a,feature:4)
                 try await store.perform{try $0.save(desired,key:key)}
             }
@@ -427,7 +427,7 @@ import UIKit
         let after=try OuraWire.featureStatus(await exchange(Data([0x2f,2,0x20,4]),tag:0x2f,extended:0x21),feature:4)
         spo2After=after
         guard after.mode==1 else{throw AppError.message("Modalità SpO₂ automatica non confermata")}
-        spo2Status=OuraWire.spo2AutomaticParameters(capabilityVersion:version,cycleMinutes:spo2CycleMinutes) == nil ? "SpO₂ automatica attiva · parametri del firmware":"SpO₂ automatica · ciclo richiesto \(spo2CycleMinutes) min"
+        spo2Status=OuraWire.spo2AutomaticParameters(capabilityVersion:version,cycleMinutes:spo2CycleMinutes) == nil ? "SpO₂ automatica attiva · parametri del firmware":(spo2CycleMinutes==1 ? "SpO₂ automatica · parametri standard Oura":"SpO₂ automatica · parametri sperimentali")
         nextSpO2At=Date().addingTimeInterval(300);writeBatteryDiagnostic()
     }
     func refreshSpO2()async{guard ready,!busy else{return};busy=true;defer{finishOperation()};do{try await configureAutomaticSpO2()}catch{spo2Status="SpO₂: configurazione rinviata";nextSpO2At=Date().addingTimeInterval(60)}}

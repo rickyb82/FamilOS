@@ -174,10 +174,14 @@ struct RingSettingsControls:View{
         Label(ring.status,systemImage:ring.connected ? "antenna.radiowaves.left.and.right":"antenna.radiowaves.left.and.right.slash").font(.subheadline)
         Text(ring.batteryStatus).font(.caption).foregroundStyle(.secondary)
         Text(ring.spo2Status).font(.caption).foregroundStyle(.secondary)
-        Picker("Ciclo SpO₂ richiesto",selection:Binding(get:{ring.spo2CycleMinutes},set:{minutes in Task{await ring.setSpO2Cycle(minutes)}})){
-            Text("1 minuto · originale").tag(1);Text("5 minuti").tag(5);Text("15 minuti").tag(15)
-        }.disabled(ring.busy || ring.spo2ProbeActive)
-        Text("Il ciclo è eseguito dall’anello. La percentuale compare soltanto quando arriva una nuova misura valida; durata e qualità dipendono dal firmware.").font(.caption).foregroundStyle(.secondary)
+        Text("La modalità standard Oura raccoglie la SpO₂ durante il sonno rilevato, anche di giorno. La Home mostra l’ultimo campione ricevuto con il suo orario.").font(.caption).foregroundStyle(.secondary)
+        if ring.spo2CycleMinutes != 1{Button("Usa parametri standard Oura"){Task{await ring.setSpO2Cycle(1)}}.disabled(ring.busy || ring.spo2ProbeActive)}
+        DisclosureGroup("Parametri sperimentali SpO₂"){
+            Picker("Durata ciclo del sensore",selection:Binding(get:{ring.spo2CycleMinutes},set:{minutes in Task{await ring.setSpO2Cycle(minutes)}})){
+                Text("1 minuto · standard APK").tag(1);Text("5 minuti").tag(5);Text("15 minuti").tag(15)
+            }.disabled(ring.busy || ring.spo2ProbeActive)
+            Text("La durata del ciclo non garantisce una nuova misura ogni 5 o 15 minuti da sveglio. Il valore standard proviene dai parametri dell’APK originale.").font(.caption).foregroundStyle(.secondary)
+        }
         Button("Controlla SpO₂ automatica"){Task{await ring.refreshSpO2()}}.disabled(!ring.ready || ring.busy)
         if ring.spo2ProbeActive {
             Button("Interrompi prova SpO₂ e ripristina battito"){Task{await ring.stopSpO2Probe()}}
